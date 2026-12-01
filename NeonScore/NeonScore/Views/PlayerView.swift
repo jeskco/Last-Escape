@@ -17,16 +17,22 @@ struct PlayerView: View {
                 VStack(spacing: 18) {
                     hero
                     segments
-                    if loading { ProgressView().tint(Neon.cyan).padding(.top, 30) }
+                    if loading { SkeletonList(count: 3, height: 120) }
                     else if profile == nil { missing }
                     else {
-                        switch tab {
-                        case 0: overview
-                        case 1: statsTab
-                        default: gameLog
+                        Group {
+                            switch tab {
+                            case 0: overview
+                            case 1: statsTab
+                            default: gameLog
+                            }
                         }
+                        .id(tab)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
                     }
                 }
+                .animation(.smooth(duration: 0.28), value: tab)
+                .animation(.smooth(duration: 0.3), value: loading)
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }

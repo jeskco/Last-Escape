@@ -32,16 +32,22 @@ struct MatchDetailView: View {
                 VStack(spacing: 18) {
                     MatchHero(match: match)
                     tabBar
-                    if loading { ProgressView().tint(Neon.cyan).padding(.top, 30) }
+                    if loading { SkeletonList(count: 3, height: 120) }
                     else {
-                        switch tab {
-                        case .overview: overview
-                        case .stats: stats
-                        case .players: players
-                        case .plays: plays
+                        Group {
+                            switch tab {
+                            case .overview: overview
+                            case .stats: stats
+                            case .players: players
+                            case .plays: plays
+                            }
                         }
+                        .id(tab)
+                        .transition(.opacity.combined(with: .offset(y: 8)))
                     }
                 }
+                .animation(.smooth(duration: 0.28), value: tab)
+                .animation(.smooth(duration: 0.3), value: loading)
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }

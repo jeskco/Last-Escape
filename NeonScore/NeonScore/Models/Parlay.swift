@@ -63,6 +63,20 @@ struct KalshiEvent: Identifiable, Hashable {
     var title: String
     var subtitle: String
     var markets: [KalshiMarket]
+
+    /// "26NOV30OKCBKN" from "KXNBAGAME-26NOV30OKCBKN": identifies one game across every market series.
+    var gameCode: String { ticker.split(separator: "-").dropFirst().first.map(String.init) ?? ticker }
+    var cleanTitle: String {
+        title.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: "")
+    }
+    var gameDate: Date? {
+        let a = Array(gameCode)
+        guard a.count >= 7, let yy = Int(String(a[0..<2])), let dd = Int(String(a[5..<7])) else { return nil }
+        let months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
+        guard let mi = months.firstIndex(of: String(a[2..<5]).uppercased()) else { return nil }
+        var c = DateComponents(); c.year = 2000 + yy; c.month = mi + 1; c.day = dd; c.hour = 12
+        return Calendar.current.date(from: c)
+    }
 }
 
 /// A pick on the parlay slip (stored on device).

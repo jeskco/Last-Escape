@@ -17,6 +17,8 @@ final class AppStore: ObservableObject {
 
     static let shared = AppStore()
 
+    private var cache: [String: [Match]] = [:]
+    private func cacheKey(_ s: Sport, _ d: Date) -> String { "\(s.rawValue)|\(Int(Calendar.current.startOfDay(for: d).timeIntervalSince1970))" }
     private var timer: Timer?
     private let defaults = UserDefaults.standard
 
@@ -78,7 +80,9 @@ final class AppStore: ObservableObject {
         do {
             let result = try await ESPNService.shared.scoreboard(requested, date: day)
             guard requested == sport, Calendar.current.isDate(day, inSameDayAs: date) else { return }
-            matches = Self.sorted(result)
+            let sorted = Self.sorted(result)
+            cache[cacheKey(requested, day)] = sorted
+            matches = sorted
             usingDemo = false
         } catch {
             guard requested == sport else { return }
@@ -94,8 +98,19 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func select(_ s: Sport) { sport = s; matches = []; Task { await load() } }
-    func select(date d: Date) { date = d; matches = []; Task { await load() } }
+    /// Switching sport or day shows the cached list instantly (if any) and refreshes quietly behind it.
+    func select(_ s: Sport) {
+        sport = s
+        let hit = cache[cacheKey(s, date)]
+        matches = hit ?? []
+        Task { await load(silent: hit != nil) }
+    }
+    func select(date d: Date) {
+        date = d
+        let hit = cache[cacheKey(sport, d)]
+        matches = hit ?? []
+        Task { await load(silent: hit != nil) }
+    }
 
     // MARK: Favorites
     func key(_ m: Match) -> String { "\(m.sport.rawValue):\(m.id)" }

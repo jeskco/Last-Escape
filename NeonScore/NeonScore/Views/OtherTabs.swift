@@ -147,6 +147,7 @@ struct StandingsView: View {
     @State private var loading = true
     @State private var failed = false
     @State private var groupIndex = 0
+    @State private var cache: [Sport: [StandingGroup]] = [:]
     @Namespace private var groupNS
 
     var body: some View {
@@ -156,8 +157,12 @@ struct StandingsView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         ScreenHeader(title: "Standings", subtitle: sport.fullName)
-                        SportPicker(selection: $sport) { _ in Sfx.play(.app); Haptic.tap(); Task { await load() } }
-                        if loading { SkeletonList(count: 3, height: 220) }
+                        SportPicker(selection: $sport) { s in
+                            Sfx.play(.app); Haptic.tap()
+                            withAnimation(.smooth(duration: 0.3)) { groups = cache[s] ?? []; groupIndex = 0; failed = false }
+                            Task { await load() }
+                        }
+                        if loading && groups.isEmpty { SkeletonList(count: 3, height: 220) }
                         else if groups.isEmpty {
                             Text(failed ? "Couldn't load standings." : "No standings available.")
                                 .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50)
@@ -282,10 +287,16 @@ struct StandingsView: View {
     }
 
     private func load() async {
-        loading = true; failed = false; groupIndex = 0
         let requested = sport
-        do { let g = try await ESPNService.shared.standings(requested); if requested == sport { groups = g } }
-        catch { if requested == sport { groups = []; failed = true } }
+        if groups.isEmpty { loading = true }
+        failed = false
+        do {
+            let g = try await ESPNService.shared.standings(requested)
+            cache[requested] = g
+            if requested == sport { withAnimation(.smooth(duration: 0.3)) { groups = g; if !groups.indices.contains(groupIndex) { groupIndex = 0 } } }
+        } catch {
+            if requested == sport && groups.isEmpty { failed = true }
+        }
         loading = false
     }
 }
@@ -296,6 +307,7 @@ struct NewsView: View {
     @State private var articles: [Article] = []
     @State private var loading = true
     @State private var previewOn = false
+    @State private var cache: [Sport: [Article]] = [:]
     @Environment(\.tabActive) private var tabActive
 
     var body: some View {
@@ -305,9 +317,14 @@ struct NewsView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ScreenHeader(title: "News", subtitle: "Top stories · \(sport.title)")
-                        SportPicker(selection: $sport) { _ in Sfx.play(.app); Haptic.tap(); Task { await load() } }
-                        if loading { SkeletonCard(height: 250).padding(.horizontal, 16); SkeletonList(count: 3, height: 98) }
-                        else if articles.isEmpty { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
+                        SportPicker(selection: $sport) { s in
+                            Sfx.play(.app); Haptic.tap()
+                            previewOn = false
+                            withAnimation(.smooth(duration: 0.3)) { articles = cache[s] ?? [] }
+                            Task { await load() }
+                        }
+                        if loading && articles.isEmpty { SkeletonCard(height: 250).padding(.horizontal, 16); SkeletonList(count: 3, height: 98) }
+                        else if articles.isEmpty && !loading { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
                         if let first = articles.first {
                             NavigationLink(value: first) { hero(first) }.buttonStyle(PressStyle())
                         }
@@ -384,11 +401,11 @@ struct NewsView: View {
     }
 
     private func load() async {
-        loading = true
         let requested = sport
+        if articles.isEmpty { loading = true }
         let result = (try? await ESPNService.shared.news(requested)) ?? []
-        previewOn = false
-        if requested == sport { articles = result }
+        if !result.isEmpty { cache[requested] = result }
+        if requested == sport && !result.isEmpty { withAnimation(.smooth(duration: 0.3)) { articles = result } }
         loading = false
         try? await Task.sleep(nanoseconds: 700_000_000)
         withAnimation(.easeIn(duration: 0.6)) { previewOn = !articles.isEmpty }
@@ -441,8 +458,10 @@ struct SearchView: View {
                         modeSwitch
                         searchField
                         sportChips
-                        if mode == 0 { teamsGrid } else { playersList }
+                        Group { if mode == 0 { teamsGrid } else { playersList } }
+                            .id(mode).transition(.opacity.combined(with: .offset(y: 8)))
                     }
+                    .animation(.smooth(duration: 0.28), value: mode)
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
                 .scrollDismissesKeyboard(.immediately)

@@ -26,10 +26,12 @@ struct TeamView: View {
                 VStack(spacing: 18) {
                     hero
                     segments
-                    if loading { ProgressView().tint(Neon.cyan).padding(.top, 30) }
-                    else if tab == 0 { schedule }
-                    else { roster }
+                    if loading { SkeletonList(count: 3, height: 120) }
+                    else if tab == 0 { schedule.transition(.opacity.combined(with: .offset(y: 8))) }
+                    else { roster.transition(.opacity.combined(with: .offset(y: 8))) }
                 }
+                .animation(.smooth(duration: 0.28), value: tab)
+                .animation(.smooth(duration: 0.3), value: loading)
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }

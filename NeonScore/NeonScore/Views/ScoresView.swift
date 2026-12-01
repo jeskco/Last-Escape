@@ -55,7 +55,9 @@ struct ScoresView: View {
                         SportPicker(selection: Binding(get: { store.sport }, set: { _ in })) { s in
                             Sfx.play(.app); Haptic.tap(); filter = .all; store.select(s)
                         }
-                        if !featured.isEmpty { featuredSection }
+                        if !featured.isEmpty {
+                            featuredSection.transition(.opacity.combined(with: .offset(y: -8)))
+                        }
                         DateStrip()
                         FilterBar(selection: $filter, count: { matches(for: $0).count })
 
@@ -64,8 +66,10 @@ struct ScoresView: View {
                                 .font(NF.label(13, .semibold)).foregroundStyle(Neon.magenta)
                         }
                         content
-                            .animation(.snappy, value: filter)
+                            .animation(.smooth(duration: 0.28), value: filter)
                     }
+                    .animation(.smooth(duration: 0.3), value: store.matches.map(\.id))
+                    .animation(.smooth(duration: 0.3), value: store.sport)
                     .containerRelativeFrame(.horizontal)
                     .padding(.vertical, 10)
                     .padding(.bottom, 30)

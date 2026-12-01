@@ -61,3 +61,19 @@ final class KalshiService {
         return m
     }
 }
+
+
+/// Short-lived cache so the games list and every game page share one fetch per market series.
+actor KalshiCatalog {
+    static let shared = KalshiCatalog()
+    private var cache: [String: (Date, [KalshiEvent])] = [:]
+
+    func cached(_ series: String) -> [KalshiEvent]? { cache[series]?.1 }
+
+    func events(_ series: String, force: Bool = false) async throws -> [KalshiEvent] {
+        if !force, let c = cache[series], Date().timeIntervalSince(c.0) < 90 { return c.1 }
+        let list = try await KalshiService.shared.events(series: series)
+        cache[series] = (Date(), list)
+        return list
+    }
+}
