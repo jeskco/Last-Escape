@@ -235,9 +235,37 @@ struct ParlayView: View {
     private var insightsSection: some View {
         VStack(spacing: 12) {
             if store.hasLiveLegs { liveCard }
+            pickBreakdowns
             realityCard
             disclaimer
         }
+    }
+
+    private var pickBreakdowns: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle(text: "Pick by pick")
+            ForEach(store.legs) { l in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(l.pickLabel).font(NF.title(19, .heavy)).tracking(0.3)
+                    PickInsightView(leg: l)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            Button {
+                Haptic.tap()
+                Task { for l in store.legs { await PickInsights.shared.generate(l) } }
+            } label: {
+                Label("ANALYZE ALL PICKS", systemImage: "sparkles").font(NF.title(16, .heavy)).tracking(1)
+                    .foregroundStyle(Neon.cyan).frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(Neon.cyan.opacity(0.13), in: Capsule())
+            }
+            .buttonStyle(PressStyle())
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonCard(padding: 14)
+        .padding(.horizontal, 16)
     }
 
     private var summaryCard: some View {

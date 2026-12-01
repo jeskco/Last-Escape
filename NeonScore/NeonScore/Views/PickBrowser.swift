@@ -887,28 +887,29 @@ private struct LineupBoard: View {
                     .font(NF.body(14)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity).neonCard(padding: 18)
             } else {
-                VStack(spacing: 0) {
+                VStack(spacing: 8) {
                     HStack(spacing: 6) {
                         teamHead(away, awayShort, tint: Neon.cyan)
-                        Text("VS").font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint).frame(width: 30)
+                        Color.clear.frame(width: 34)
                         teamHead(home, homeShort, tint: Neon.magenta)
                     }
-                    .padding(.bottom, 8)
+                    .padding(.horizontal, 4)
                     ForEach(0..<max(a.starters.count, h.starters.count), id: \.self) { i in
-                        HStack(spacing: 6) {
-                            cell(i < a.starters.count ? a.starters[i] : nil, tint: Neon.cyan)
-                            VStack(spacing: 0) {
-                                Text("\(i + 1)").font(NF.title(20, .black)).foregroundStyle(Neon.gradient)
-                                Text(i < a.starters.count ? a.starters[i].pos : "").font(NF.label(8.5, .heavy)).foregroundStyle(Neon.textFaint)
+                        ZStack {
+                            HStack(spacing: 6) {
+                                cell(i < a.starters.count ? a.starters[i] : nil, tint: Neon.cyan, leading: true)
+                                Color.clear.frame(width: 34)
+                                cell(i < h.starters.count ? h.starters[i] : nil, tint: Neon.magenta, leading: false)
                             }
-                            .frame(width: 30)
-                            cell(i < h.starters.count ? h.starters[i] : nil, tint: Neon.magenta)
+                            VStack(spacing: 0) {
+                                Text("\(i + 1)").font(NF.title(18, .black)).foregroundStyle(Neon.black)
+                            }
+                            .frame(width: 30, height: 30)
+                            .background(Neon.gradient, in: Circle())
+                            .shadow(color: Neon.cyan.opacity(0.35), radius: 6)
                         }
-                        .padding(.vertical, 6)
-                        if i < max(a.starters.count, h.starters.count) - 1 { Rectangle().fill(Neon.cyan.opacity(0.12)).frame(height: 1) }
                     }
                 }
-                .neonCard(padding: 10)
                 bench(a.bench, h.bench)
             }
             Text("Starters are projected from Kalshi's biggest scoring lines and roster positions. Tap a player for their last 5 games.")
@@ -968,30 +969,39 @@ private struct LineupBoard: View {
             .sorted { (firstNumber(afterColon($0)) ?? 0) < (firstNumber(afterColon($1)) ?? 0) }
     }
 
-    @ViewBuilder private func cell(_ p: LineupPlayer?, tint: Color) -> some View {
+    @ViewBuilder private func cell(_ p: LineupPlayer?, tint: Color, leading: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         if let p {
-            VStack(alignment: .leading, spacing: 5) {
+            let parts = p.name.split(separator: " ")
+            let first = parts.first.map { String($0.prefix(1)) + "." } ?? ""
+            let last = parts.dropFirst().joined(separator: " ")
+            VStack(alignment: .leading, spacing: 7) {
                 Button { Haptic.tap(); detail = p } label: {
-                    HStack(spacing: 7) {
-                        PlayerAvatar(name: p.name, sport: sport, size: 38).overlay(Circle().strokeBorder(tint.opacity(0.7), lineWidth: 1.2))
-                        VStack(alignment: .leading, spacing: -1) {
-                            Text(p.name.split(separator: " ").last.map(String.init) ?? p.name).font(NF.title(16, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                    HStack(spacing: 8) {
+                        PlayerAvatar(name: p.name, sport: sport, size: 42).overlay(Circle().strokeBorder(tint.opacity(0.8), lineWidth: 1.5))
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(last.isEmpty ? p.name : "\(first) \(last)").font(NF.title(15, .heavy)).lineLimit(1).minimumScaleFactor(0.65)
+                            Text(p.pos.isEmpty ? " " : p.pos.uppercased()).font(NF.label(9.5, .heavy)).tracking(1).foregroundStyle(Neon.textFaint)
                             if let pr = projection(p.markets) {
-                                Text("PROJ \(String(format: "%.1f", pr))").font(NF.label(10, .heavy)).tracking(0.6).foregroundStyle(tint)
+                                Text(String(format: "%.1f", pr)).font(NF.title(22, .black)).foregroundStyle(tint).padding(.top, -2)
                             }
                         }
                         Spacer(minLength: 0)
                     }
                 }
                 .buttonStyle(.plain)
-                HStack(spacing: 4) {
+                HStack(spacing: 5) {
                     ForEach(best(p.markets)) { m in
                         PickPill(top: (firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? afterColon(m)), cents: Int((m.cost(yes: true) * 100).rounded()),
-                                 on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 46) { onPick(m) }
+                                 on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 52) { onPick(m) }
                     }
+                    Spacer(minLength: 0)
                 }
             }
+            .padding(9)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(LinearGradient(colors: [tint.opacity(0.16), tint.opacity(0.04)], startPoint: leading ? .leading : .trailing, endPoint: leading ? .trailing : .leading)))
+            .overlay(shape.strokeBorder(tint.opacity(0.22)))
         } else {
             Color.clear.frame(maxWidth: .infinity)
         }

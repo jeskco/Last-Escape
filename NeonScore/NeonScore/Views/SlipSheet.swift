@@ -134,6 +134,7 @@ struct SlipSheet: View {
                 if let w = l.won { chip("RESULT", w ? "WON" : "LOST") }
             }
             if isProp, let sp = l.sportEnum, l.yes { LegForm(name: split[0], sport: sp, ticker: l.ticker, label: split[1]) }
+            PickInsightView(leg: l, accent: Color(red: 0.45, green: 0.78, blue: 1))
         }
         .padding(14))
     }
