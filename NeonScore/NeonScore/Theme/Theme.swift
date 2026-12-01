@@ -124,12 +124,26 @@ final class AmbientPlayer {
     static let shared = AmbientPlayer()
     let player = AVQueuePlayer()
     private var looper: AVPlayerLooper?
+    private var theme = ""
 
     private init() {
-        guard let url = Bundle.main.url(forResource: "aurora", withExtension: "mp4") else { return }
+        setTheme(UserDefaults.standard.string(forKey: "bgTheme") ?? "aurora")
+    }
+
+    /// "aurora" (cyan / magenta) or "ember" (orange / crimson); both are bundled loops.
+    func setTheme(_ name: String) {
+        guard name != theme else { return }
+        let file = name == "ember" ? "aurora_ember" : "aurora"
+        guard let url = Bundle.main.url(forResource: file, withExtension: "mp4") else { return }
+        theme = name
+        let wasPlaying = player.rate > 0
+        looper?.disableLooping()
+        looper = nil
+        player.removeAllItems()
         looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
         player.isMuted = true
         player.allowsExternalPlayback = false
+        if wasPlaying { player.play() }
     }
 
     func setActive(_ on: Bool) {
@@ -193,6 +207,7 @@ enum Haptic {
 struct NeonBackground: View {
     var sport: Sport? = nil
     @AppStorage("bgVideo") private var bgVideo = true
+    @AppStorage("bgTheme") private var bgTheme = "aurora"
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -216,7 +231,11 @@ struct NeonBackground: View {
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
-        .onAppear { AmbientPlayer.shared.setActive(bgVideo && phase == .active) }
+        .onAppear {
+            AmbientPlayer.shared.setTheme(bgTheme)
+            AmbientPlayer.shared.setActive(bgVideo && phase == .active)
+        }
+        .onChange(of: bgTheme) { _, t in AmbientPlayer.shared.setTheme(t) }
         .onChange(of: bgVideo) { _, on in AmbientPlayer.shared.setActive(on && phase == .active) }
         .onChange(of: phase) { _, p in AmbientPlayer.shared.setActive(bgVideo && p == .active) }
     }

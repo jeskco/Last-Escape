@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("bgVideo") private var bgVideo = true
+    @AppStorage("bgTheme") private var bgTheme = "aurora"
     @AppStorage("sfx") private var sfx = true
     @AppStorage("haptics") private var haptics = true
     @AppStorage("showOdds") private var showOdds = true
@@ -23,6 +24,15 @@ struct SettingsView: View {
                             toggle("Show odds & TV on rows", "chart.line.uptrend.xyaxis", $showOdds)
                         }
                         .neonCard(padding: 6)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionTitle(text: "Background theme")
+                            HStack(spacing: 10) {
+                                themeCard("Aurora", "aurora", [Neon.cyan, Neon.violet, Neon.magenta])
+                                themeCard("Ember", "ember", [Neon.gold, Color.orange, Neon.loss])
+                            }
+                        }
+                        .neonCard()
 
                         VStack(alignment: .leading, spacing: 12) {
                             SectionTitle(text: "Sound check")
@@ -47,7 +57,7 @@ struct SettingsView: View {
                             SectionTitle(text: "Content pack")
                             aboutRow("Offline team logos", "\(LocalLogo.bundledCount / 2) teams")
                             aboutRow("Typefaces", "Barlow · Condensed · Semi Condensed")
-                            aboutRow("Backdrops", "6 sport scenes + ambient video")
+                            aboutRow("Backdrops", "6 sport scenes + 2 video themes")
                             aboutRow("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0")
                         }
                         .neonCard()
@@ -64,6 +74,24 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func themeCard(_ title: String, _ key: String, _ colors: [Color]) -> some View {
+        let on = bgTheme == key
+        return Button { Haptic.tap(); bgTheme = key } label: {
+            VStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(height: 54)
+                Text(title.uppercased()).font(NF.label(13, .heavy)).tracking(1)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(on ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(on ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.10)), lineWidth: on ? 1.6 : 1))
+        }
+        .buttonStyle(PressStyle())
     }
 
     private var divider: some View { Divider().overlay(Color.white.opacity(0.08)).padding(.leading, 52) }
