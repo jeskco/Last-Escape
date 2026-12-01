@@ -2,7 +2,6 @@ import SwiftUI
 
 struct RootView: View {
     @State private var tab = 0
-    @State private var visited: Set<Int> = [0]
     private let items: [(String, String)] = [
         ("Scores", "bolt.fill"), ("Favorites", "star.fill"), ("Standings", "list.number"),
         ("News", "newspaper.fill"), ("Parlay", "ticket.fill"), ("Search", "magnifyingglass")
@@ -11,22 +10,16 @@ struct RootView: View {
     var body: some View {
         ZStack {
             Neon.black.ignoresSafeArea()
-            ForEach(0..<items.count, id: \.self) { i in
-                if visited.contains(i) {
-                    page(i)
-                        .environment(\.tabActive, tab == i)
-                        .opacity(tab == i ? 1 : 0)
-                        .offset(x: tab == i ? 0 : (i < tab ? -22 : 22))
-                        .allowsHitTesting(tab == i)
-                        .accessibilityHidden(tab != i)
-                }
-            }
+            // Only the visible tab is alive: hidden tabs no longer burn CPU, memory or animations.
+            page(tab)
+                .id(tab)
+                .environment(\.tabActive, true)
+                .transition(.opacity)
         }
         .animation(.easeOut(duration: 0.24), value: tab)
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             FloatingTabBar(tab: tab, items: items) { i in
-                visited.insert(i)
                 tab = i
             }
         }

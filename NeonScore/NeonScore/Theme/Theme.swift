@@ -88,7 +88,15 @@ enum Art {
 
     static func image(_ name: String, ext: String = "jpg") -> UIImage? {
         if let hit = cache.object(forKey: name as NSString) { return hit }
-        guard let path = Bundle.main.path(forResource: name, ofType: ext), let img = UIImage(contentsOfFile: path) else { return nil }
+        guard let url = Bundle.main.url(forResource: name, withExtension: ext) else { return nil }
+        // Decode once at screen size (the shipped art is 1290x2796) so it never re-decodes while scrolling.
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                     kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceShouldCacheImmediately: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 1200]
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let img = UIImage(cgImage: cg)
         cache.setObject(img, forKey: name as NSString)
         return img
     }
@@ -315,7 +323,7 @@ struct NeonCard: ViewModifier {
                         : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom)),
                     lineWidth: highlight ? 1.5 : 1)
             )
-            .shadow(color: highlight ? Neon.magenta.opacity(0.28) : Color.black.opacity(0.35), radius: highlight ? 14 : 8, y: 4)
+            .shadow(color: highlight ? Neon.magenta.opacity(0.28) : .clear, radius: highlight ? 14 : 0, y: 4)
     }
 }
 

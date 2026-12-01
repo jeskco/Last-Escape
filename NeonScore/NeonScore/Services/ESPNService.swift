@@ -388,6 +388,25 @@ struct ESPNService {
         return out
     }
 
+    /// Lightweight game log (one request) used by the pick browser's "last 5" tracker.
+    func recentGames(_ info: PlayerInfo) async throws -> (labels: [String], rows: [GameLogRow]) {
+        let ov = try await fetch("\(Self.playerRoot)/sports/\(info.sport.path)/athletes/\(info.playerId)/overview")
+        let gl = ov["gameLog"]
+        let block = gl["statistics"][0]
+        var labels = block["labels"].array.compactMap { $0.string }
+        if labels.isEmpty { labels = gl["labels"].array.compactMap { $0.string } }
+        var rows: [GameLogRow] = []
+        for e in block["events"].array.prefix(12) {
+            let eid = e["eventId"].string ?? ""
+            let meta = gl["events"][eid]
+            let when = MatchParser.parseDate(meta["gameDate"].string).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? ""
+            let opp = [meta["atVs"].string, meta["opponent"]["abbreviation"].string].compactMap { $0 }.joined(separator: " ")
+            rows.append(GameLogRow(title: opp, subtitle: when, result: meta["gameResult"].string ?? "",
+                                   stats: e["stats"].array.map { $0.string ?? "–" }))
+        }
+        return (labels, rows)
+    }
+
     func playerProfile(_ info: PlayerInfo) async throws -> PlayerProfile {
         let root = "\(Self.playerRoot)/sports/\(info.sport.path)/athletes/\(info.playerId)"
         async let bioReq = try? fetch(root)

@@ -147,7 +147,8 @@ struct StandingsView: View {
     @State private var loading = true
     @State private var failed = false
     @State private var groupIndex = 0
-    @State private var cache: [Sport: [StandingGroup]] = [:]
+    private static var store: [Sport: [StandingGroup]] = [:]
+    private var cache: [Sport: [StandingGroup]] { get { Self.store } nonmutating set { Self.store = newValue } }
     @Namespace private var groupNS
 
     var body: some View {
@@ -307,7 +308,8 @@ struct NewsView: View {
     @State private var articles: [Article] = []
     @State private var loading = true
     @State private var previewOn = false
-    @State private var cache: [Sport: [Article]] = [:]
+    private static var store: [Sport: [Article]] = [:]
+    private var cache: [Sport: [Article]] { get { Self.store } nonmutating set { Self.store = newValue } }
     @Environment(\.tabActive) private var tabActive
 
     var body: some View {
