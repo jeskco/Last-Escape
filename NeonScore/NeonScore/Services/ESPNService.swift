@@ -197,6 +197,21 @@ struct ESPNService {
         return page
     }
 
+    /// Flat roster for a team (used to build lineups from Kalshi's player props).
+    func roster(sport: Sport, teamId: String) async throws -> [RosterPlayer] {
+        let json = try await fetch("\(base)/site/v2/sports/\(sport.path)/teams/\(teamId)/roster")
+        func player(_ a: JSON) -> RosterPlayer? {
+            guard let name = a["displayName"].string ?? a["fullName"].string else { return nil }
+            let shot = a["headshot"]
+            return RosterPlayer(id: a["id"].string ?? name, name: name, jersey: a["jersey"].string ?? "",
+                                pos: a["position"]["abbreviation"].string ?? "",
+                                headshot: shot.url ?? shot["href"].url, detail: "")
+        }
+        let entries = json["athletes"].array
+        if entries.first?["items"].exists == true { return entries.flatMap { $0["items"].array.compactMap { player($0) } } }
+        return entries.compactMap { player($0) }
+    }
+
     func standings(_ sport: Sport) async throws -> [StandingGroup] {
         if sport.isTennis { return try await rankings(sport) }
         let json = try await fetch("\(base)/v2/sports/\(sport.path)/standings")

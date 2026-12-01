@@ -107,6 +107,8 @@ struct MarketBrowserView: View {
     @Namespace private var ns
 
     private var cats: [KalshiService.Category] { KalshiService.categories(for: sport) }
+    private let lineupIndex = 100
+    private func isPropCat(_ i: Int) -> Bool { cats.indices.contains(i) && i > 0 && ["Points", "Rebounds", "Assists", "3-Pointers", "Anytime TD", "Pass Yds", "Rush Yds", "Rec Yds", "Goals"].contains(cats[i].label) }
 
     // MARK: Derived data
 
@@ -135,7 +137,7 @@ struct MarketBrowserView: View {
         if sport != .atp, sport != .wta, let m = mainLine(out[2] ?? []), let n = firstNumber(m.yesLabel) {
             totalTxt = "O/U \(fmt(n))"
         } else { totalTxt = nil }
-        if !(out.keys.contains(catIndex)) { catIndex = 0 }
+        if catIndex != lineupIndex, !(out.keys.contains(catIndex)) { catIndex = 0 }
     }
 
     private func build(_ e: KalshiEvent) -> GameInfo {
@@ -174,8 +176,9 @@ struct MarketBrowserView: View {
         ms.min { abs($0.yesProb - 0.5) < abs($1.yesProb - 0.5) }
     }
 
-    private enum Kind { case game, lines, props }
+    private enum Kind { case game, lines, props, lineup }
     private func kind(_ i: Int) -> Kind {
+        if i == lineupIndex { return .lineup }
         if i == 0 || !cats.indices.contains(i) { return .game }
         return ["Points", "Rebounds", "Assists", "3-Pointers", "Anytime TD", "Pass Yds", "Rush Yds", "Rec Yds", "Goals"].contains(cats[i].label) ? .props : .lines
     }
@@ -286,6 +289,10 @@ struct MarketBrowserView: View {
             Group {
                 switch kind(catIndex) {
                 case .props: propsTab(g, catIndex)
+                case .lineup:
+                    LineupBoard(sport: sport, away: g.away, home: g.home, awayShort: g.awayShort, homeShort: g.homeShort,
+                                groups: Dictionary(cats.indices.filter(isPropCat).compactMap { i in catMarkets[i].map { (cats[i].label, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                order: cats.indices.filter { isPropCat($0) && catMarkets[$0] != nil }.map { cats[$0].label }) { m in toggle(m, g, yes: true) }
                 default: catContent(g).neonCard(padding: 14)
                 }
             }
@@ -349,13 +356,14 @@ struct MarketBrowserView: View {
     }
 
     private var catChips: some View {
-        let list = cats.indices.filter { catMarkets[$0] != nil }
+        var list = cats.indices.filter { catMarkets[$0] != nil }
+        if !sport.isTennis, list.contains(where: isPropCat) { list.insert(lineupIndex, at: min(1, list.count)) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(list, id: \.self) { i in
                     let on = catIndex == i
                     Button { Haptic.tap(); Sfx.play(.app); catIndex = i; propQuery = ""; showAllPlayers = false } label: {
-                        Text((i == 0 ? "GAME" : cats[i].label).uppercased()).font(NF.title(16, .heavy)).tracking(1)
+                        Text((i == 0 ? "GAME" : (i == lineupIndex ? "LINEUP" : cats[i].label)).uppercased()).font(NF.title(16, .heavy)).tracking(1)
                             .padding(.horizontal, 13).padding(.vertical, 6)
                             .foregroundStyle(on ? Neon.black : Color.white.opacity(0.85))
                             .background {
@@ -776,4 +784,262 @@ private struct BarChart5: View {
 
 private struct DashLine: Shape {
     func path(in r: CGRect) -> Path { var p = Path(); p.move(to: CGPoint(x: 0, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)); return p }
+}
+
+
+// MARK: - Lineup board: starters side by side (1-5), bench below
+
+private func playerOf(_ m: KalshiMarket) -> String {
+    m.yesLabel.split(separator: ":", maxSplits: 1).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? m.yesLabel
+}
+
+private func posRank(_ pos: String) -> Double {
+    switch pos.uppercased() {
+    case "PG": return 1
+    case "G", "SG": return 2
+    case "GF", "SF": return 3
+    case "F": return 3.5
+    case "PF": return 4
+    case "FC", "C": return 5
+    default: return 3
+    }
+}
+
+private actor RosterCache {
+    static let shared = RosterCache()
+    private var cache: [String: [RosterPlayer]] = [:]
+    func roster(_ sport: Sport, _ id: String) async -> [RosterPlayer] {
+        let key = "\(sport.rawValue)|\(id)"
+        if let c = cache[key] { return c }
+        let r = (try? await ESPNService.shared.roster(sport: sport, teamId: id)) ?? []
+        if !r.isEmpty { cache[key] = r }
+        return r
+    }
+}
+
+private struct LineupPlayer: Identifiable {
+    let name: String
+    let pos: String
+    let markets: [KalshiMarket]       // for the selected stat, sorted by threshold
+    var id: String { name }
+}
+
+private struct LineupBoard: View {
+    let sport: Sport
+    let away: TeamInfo?
+    let home: TeamInfo?
+    let awayShort: String
+    let homeShort: String
+    let groups: [String: [KalshiMarket]]      // stat label -> markets
+    let order: [String]
+    let onPick: (KalshiMarket) -> Void
+    @ObservedObject private var parlay = ParlayStore.shared
+    @State private var stat = ""
+    @State private var awayRoster: [RosterPlayer] = []
+    @State private var homeRoster: [RosterPlayer] = []
+    @State private var loaded = false
+    @State private var detail: LineupPlayer?
+    @State private var showBench = false
+
+    private var activeStat: String { groups[stat] != nil ? stat : (order.first ?? "") }
+
+    /// Players grouped by name for a stat.
+    private func players(_ label: String) -> [String: [KalshiMarket]] {
+        var d: [String: [KalshiMarket]] = [:]
+        for m in groups[label] ?? [] { d[playerOf(m), default: []].append(m) }
+        return d.mapValues { $0.sorted { (firstNumber(afterColon($0)) ?? 0) < (firstNumber(afterColon($1)) ?? 0) } }
+    }
+
+    private func norm(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0 == " " } }
+
+    /// Starters = the five players with the biggest scoring lines on each roster, ordered by position.
+    private func split(_ roster: [RosterPlayer]) -> (starters: [LineupPlayer], bench: [LineupPlayer]) {
+        let current = players(activeStat)
+        let rankSource = players(order.contains("Points") ? "Points" : (order.first ?? ""))
+        var found: [(RosterPlayer, [KalshiMarket])] = []
+        for r in roster {
+            if let ms = current[current.keys.first { norm($0) == norm(r.name) } ?? ""] { found.append((r, ms)) }
+        }
+        func proj(_ r: RosterPlayer) -> Double {
+            let k = rankSource.keys.first { norm($0) == norm(r.name) }
+            return k.flatMap { projection(rankSource[$0] ?? []) } ?? 0
+        }
+        let ranked = found.sorted { proj($0.0) > proj($1.0) }
+        let starters = ranked.prefix(5).sorted { posRank($0.0.pos) < posRank($1.0.pos) }
+        let bench = ranked.dropFirst(5)
+        return (starters.map { LineupPlayer(name: $0.0.name, pos: $0.0.pos, markets: $0.1) },
+                bench.map { LineupPlayer(name: $0.0.name, pos: $0.0.pos, markets: $0.1) })
+    }
+
+    var body: some View {
+        let a = split(awayRoster), h = split(homeRoster)
+        VStack(spacing: 12) {
+            statPicker
+            if !loaded {
+                SkeletonCard(height: 420)
+            } else if a.starters.isEmpty && h.starters.isEmpty {
+                Text("Couldn't match Kalshi's players to the rosters yet. Use the stat tabs for this game.")
+                    .font(NF.body(14)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity).neonCard(padding: 18)
+            } else {
+                VStack(spacing: 0) {
+                    HStack(spacing: 6) {
+                        teamHead(away, awayShort, tint: Neon.cyan)
+                        Text("VS").font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint).frame(width: 30)
+                        teamHead(home, homeShort, tint: Neon.magenta)
+                    }
+                    .padding(.bottom, 8)
+                    ForEach(0..<max(a.starters.count, h.starters.count), id: \.self) { i in
+                        HStack(spacing: 6) {
+                            cell(i < a.starters.count ? a.starters[i] : nil, tint: Neon.cyan)
+                            VStack(spacing: 0) {
+                                Text("\(i + 1)").font(NF.title(20, .black)).foregroundStyle(Neon.gradient)
+                                Text(i < a.starters.count ? a.starters[i].pos : "").font(NF.label(8.5, .heavy)).foregroundStyle(Neon.textFaint)
+                            }
+                            .frame(width: 30)
+                            cell(i < h.starters.count ? h.starters[i] : nil, tint: Neon.magenta)
+                        }
+                        .padding(.vertical, 6)
+                        if i < max(a.starters.count, h.starters.count) - 1 { Rectangle().fill(Neon.cyan.opacity(0.12)).frame(height: 1) }
+                    }
+                }
+                .neonCard(padding: 10)
+                bench(a.bench, h.bench)
+            }
+            Text("Starters are projected from Kalshi's biggest scoring lines and roster positions. Tap a player for their last 5 games.")
+                .font(NF.label(10.5, .medium)).foregroundStyle(Neon.textFaint).multilineTextAlignment(.center).padding(.horizontal, 20)
+        }
+        .task(id: "\(away?.teamId ?? "")-\(home?.teamId ?? "")") {
+            async let r1: [RosterPlayer] = away.map { await RosterCache.shared.roster(sport, $0.teamId) } ?? []
+            async let r2: [RosterPlayer] = home.map { await RosterCache.shared.roster(sport, $0.teamId) } ?? []
+            let (x, y) = await (r1, r2)
+            awayRoster = x; homeRoster = y
+            withAnimation(.smooth(duration: 0.3)) { loaded = true }
+        }
+        .sheet(item: $detail) { p in
+            ZStack {
+                NeonBackground(sport: sport)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        PropPlayerCard(name: p.name, sport: sport, category: activeStat, markets: p.markets, onPick: onPick)
+                    }
+                    .padding(16).padding(.top, 10)
+                }
+            }
+            .preferredColorScheme(.dark)
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+    }
+
+    private var statPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(order, id: \.self) { l in
+                    let on = activeStat == l
+                    Button { Haptic.tap(); Sfx.play(.app); withAnimation(.smooth(duration: 0.25)) { stat = l } } label: {
+                        Text(l.uppercased()).font(NF.title(14, .heavy)).tracking(0.8)
+                            .padding(.horizontal, 11).padding(.vertical, 5)
+                            .foregroundStyle(on ? Neon.black : Color.white.opacity(0.8))
+                            .background(on ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+        }
+    }
+
+    private func teamHead(_ t: TeamInfo?, _ short: String, tint: Color) -> some View {
+        HStack(spacing: 6) {
+            LogoView(url: t?.logo, fallback: short, size: 26, sport: t != nil ? sport : nil, teamId: t?.teamId)
+            Text(short).font(NF.title(20, .black)).tracking(0.6).foregroundStyle(tint)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func best(_ ms: [KalshiMarket]) -> [KalshiMarket] {
+        let real = ms.filter(isRealistic)
+        return Array((real.isEmpty ? ms : real).sorted { abs($0.yesProb - 0.55) < abs($1.yesProb - 0.55) }.prefix(2))
+            .sorted { (firstNumber(afterColon($0)) ?? 0) < (firstNumber(afterColon($1)) ?? 0) }
+    }
+
+    @ViewBuilder private func cell(_ p: LineupPlayer?, tint: Color) -> some View {
+        if let p {
+            VStack(alignment: .leading, spacing: 5) {
+                Button { Haptic.tap(); detail = p } label: {
+                    HStack(spacing: 7) {
+                        PlayerAvatar(name: p.name, sport: sport, size: 38).overlay(Circle().strokeBorder(tint.opacity(0.7), lineWidth: 1.2))
+                        VStack(alignment: .leading, spacing: -1) {
+                            Text(p.name.split(separator: " ").last.map(String.init) ?? p.name).font(NF.title(16, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
+                            if let pr = projection(p.markets) {
+                                Text("PROJ \(String(format: "%.1f", pr))").font(NF.label(10, .heavy)).tracking(0.6).foregroundStyle(tint)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(.plain)
+                HStack(spacing: 4) {
+                    ForEach(best(p.markets)) { m in
+                        PickPill(top: (firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? afterColon(m)), cents: Int((m.cost(yes: true) * 100).rounded()),
+                                 on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 46) { onPick(m) }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            Color.clear.frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder private func bench(_ a: [LineupPlayer], _ h: [LineupPlayer]) -> some View {
+        if !a.isEmpty || !h.isEmpty {
+            VStack(spacing: 8) {
+                Button { Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { showBench.toggle() } } label: {
+                    HStack {
+                        Text("BENCH").font(NF.title(17, .heavy)).tracking(1.4)
+                        Text("\(a.count + h.count) players").font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint)
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .heavy)).rotationEffect(.degrees(showBench ? 180 : 0))
+                    }
+                    .foregroundStyle(Neon.cyan)
+                }
+                .buttonStyle(.plain)
+                if showBench {
+                    HStack(alignment: .top, spacing: 8) {
+                        benchColumn(a, tint: Neon.cyan)
+                        benchColumn(h, tint: Neon.magenta)
+                    }
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+                }
+            }
+            .neonCard(padding: 12)
+        }
+    }
+
+    private func benchColumn(_ list: [LineupPlayer], tint: Color) -> some View {
+        VStack(spacing: 6) {
+            ForEach(list) { p in
+                Button { Haptic.tap(); detail = p } label: {
+                    HStack(spacing: 6) {
+                        PlayerAvatar(name: p.name, sport: sport, size: 28)
+                        VStack(alignment: .leading, spacing: -1) {
+                            Text(p.name.split(separator: " ").last.map(String.init) ?? p.name).font(NF.body(13, .bold)).lineLimit(1)
+                            Text(projection(p.markets).map { "PROJ " + String(format: "%.1f", $0) } ?? p.pos)
+                                .font(NF.label(9.5, .heavy)).foregroundStyle(tint)
+                        }
+                        Spacer(minLength: 0)
+                        if let m = best(p.markets).first {
+                            PickPill(top: (firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? ""), cents: Int((m.cost(yes: true) * 100).rounded()),
+                                     on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 40) { onPick(m) }
+                        }
+                    }
+                    .padding(6)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
 }
