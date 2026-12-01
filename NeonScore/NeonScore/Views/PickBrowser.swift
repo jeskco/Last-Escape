@@ -92,7 +92,7 @@ struct MarketBrowserView: View {
     @State private var winners: [KalshiEvent] = []
     @State private var byCat: [Int: [KalshiEvent]] = [:]
     @State private var selected: String?
-    @State private var catIndex = 0
+    @State private var catIndex = 100
     @State private var loading = true
     @State private var failed = false
     @State private var propQuery = ""
@@ -104,10 +104,12 @@ struct MarketBrowserView: View {
     @State private var catMarkets: [Int: [KalshiMarket]] = [:]
     @State private var spreadTxt: String?
     @State private var totalTxt: String?
+    @State private var showSlip = false
     @Namespace private var ns
 
     private var cats: [KalshiService.Category] { KalshiService.categories(for: sport) }
     private let lineupIndex = 100
+    private var defaultCat: Int { !sport.isTennis && cats.indices.contains(where: isPropCat) ? lineupIndex : 0 }
     private func isPropCat(_ i: Int) -> Bool { cats.indices.contains(i) && i > 0 && ["Points", "Rebounds", "Assists", "3-Pointers", "Anytime TD", "Pass Yds", "Rush Yds", "Rec Yds", "Goals"].contains(cats[i].label) }
 
     // MARK: Derived data
@@ -137,7 +139,8 @@ struct MarketBrowserView: View {
         if sport != .atp, sport != .wta, let m = mainLine(out[2] ?? []), let n = firstNumber(m.yesLabel) {
             totalTxt = "O/U \(fmt(n))"
         } else { totalTxt = nil }
-        if catIndex != lineupIndex, !(out.keys.contains(catIndex)) { catIndex = 0 }
+        if catIndex == lineupIndex { if defaultCat != lineupIndex { catIndex = 0 } }
+        else if !(out.keys.contains(catIndex)) { catIndex = defaultCat }
     }
 
     private func build(_ e: KalshiEvent) -> GameInfo {
@@ -201,7 +204,7 @@ struct MarketBrowserView: View {
                     .padding(.horizontal, 20)
                     SportPicker(selection: $sport) { s in
                         Sfx.play(.app); Haptic.tap()
-                        winners = []; byCat = [:]; games = []; cur = nil; selected = nil; catIndex = 0; failed = false
+                        winners = []; byCat = [:]; games = []; cur = nil; selected = nil; catIndex = (s.isTennis ? 0 : 100); failed = false
                         Task { await load(for: s) }
                     }
                     if loading && games.isEmpty { SkeletonCard(height: 96).padding(.horizontal, 16); SkeletonCard(height: 360).padding(.horizontal, 16) }
@@ -224,6 +227,7 @@ struct MarketBrowserView: View {
         }
         .preferredColorScheme(.dark)
         .scrollIndicators(.hidden)
+        .sheet(isPresented: $showSlip) { SlipSheet(onDone: { dismiss() }) }
         .onChange(of: app.teamDirectory.count) { _, _ in rebuildGames() }
         .task { await load(for: sport) }
     }
@@ -255,7 +259,7 @@ struct MarketBrowserView: View {
         let on = g.id == cur?.id
         return Button {
             Haptic.tap(); Sfx.play(.app)
-            selected = g.id; catIndex = 0; propQuery = ""; showAllPlayers = false
+            selected = g.id; catIndex = defaultCat; propQuery = ""; showAllPlayers = false
             rebuildSelected()
         } label: {
             VStack(spacing: 5) {
@@ -357,7 +361,7 @@ struct MarketBrowserView: View {
 
     private var catChips: some View {
         var list = cats.indices.filter { catMarkets[$0] != nil }
-        if !sport.isTennis, list.contains(where: isPropCat) { list.insert(lineupIndex, at: min(1, list.count)) }
+        if !sport.isTennis, cats.indices.contains(where: isPropCat) { list.insert(lineupIndex, at: min(1, list.count)) }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(list, id: \.self) { i in
@@ -554,7 +558,7 @@ struct MarketBrowserView: View {
     // MARK: Done bar + loading
 
     private var doneBar: some View {
-        Button { Haptic.success(); dismiss() } label: {
+        Button { Haptic.success(); if parlay.legs.isEmpty { dismiss() } else { showSlip = true } } label: {
             HStack {
                 Image(systemName: "ticket.fill")
                 Text(parlay.legs.isEmpty ? "DONE" : "VIEW SLIP · \(parlay.legs.count) \(parlay.legs.count == 1 ? "PICK" : "PICKS")")

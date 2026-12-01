@@ -63,7 +63,7 @@ struct SettingsView: View {
                             aboutRow("Offline team logos", "\(LocalLogo.bundledCount / 2) teams")
                             aboutRow("Typefaces", "Big Shoulders · Barlow")
                             aboutRow("Backdrops", "6 sport scenes + 2 video themes")
-                            aboutRow("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0")
+                            aboutRow("Version", (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0") + " · build " + (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))
                         }
                         .neonCard()
                     }

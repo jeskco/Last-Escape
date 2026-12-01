@@ -28,6 +28,7 @@ jobs:
           xcodebuild -project NeonScore.xcodeproj -scheme NeonScore -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee build.log | tail -n 60
           APP=$(find build/Build/Products -maxdepth 2 -name "NeonScore.app" | head -n 1)
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
@@ -41,6 +42,7 @@ jobs:
           xcodebuild -project NeonScore.xcodeproj -scheme NeonScore -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-nola \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             build 2>&1 | tee build-nola.log | tail -n 60
           APP=$(find build-nola/Build/Products -maxdepth 2 -name "NeonScore.app" | head -n 1)
           mkdir -p out/Payload && cp -R "$APP" out/Payload/
