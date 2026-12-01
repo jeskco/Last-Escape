@@ -31,6 +31,7 @@ struct ScoresView: View {
     @State private var panel: HomePanel?
     @State private var panelFrom: CGRect = .zero
     @State private var expanded = false
+    @State private var showContent = false
     @State private var frames: [String: CGRect] = [:]
 
     private func matches(for f: ScoreFilter) -> [Match] {
@@ -74,15 +75,20 @@ struct ScoresView: View {
             ZStack {
                 NeonBackground(sport: store.sport)
                 VStack(spacing: 12) {
-                    header
-                    SportPicker(selection: Binding(get: { store.sport }, set: { _ in })) { s in
-                        Sfx.play(.app); Haptic.tap(); filter = .all; heroIndex = 0; close(animated: false); store.select(s)
+                    VStack(spacing: 4) {
+                        header
+                        SportPicker(selection: Binding(get: { store.sport }, set: { _ in }), onChange: { s in
+                            Sfx.play(.app); Haptic.tap(); filter = .all; heroIndex = 0; close(animated: false); store.select(s)
+                        }, inset: 0)
                     }
+                    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
+                    .glassTile(radius: 28)
+                    .padding(.horizontal, 16)
                     controls
                     ZStack {
                         homeBody
-                            .opacity(panel == nil ? 1 : 0.0)
-                            .scaleEffect(panel == nil ? 1 : 0.97)
+                            .opacity(panel == nil ? 1 : (expanded ? 0 : 1))
+                            .animation(.easeInOut(duration: 0.25), value: expanded)
                         if panel != nil { panelView }
                     }
                     .coordinateSpace(name: "homeArea")
@@ -114,7 +120,6 @@ struct ScoresView: View {
             }
             .buttonStyle(PressStyle())
         }
-        .padding(.horizontal, 20)
     }
 
     // MARK: Controls
@@ -260,14 +265,19 @@ struct ScoresView: View {
 
     private func heroCard(_ m: Match, height: CGFloat) -> some View {
         VStack(spacing: 6) {
-            TabView(selection: $heroIndex) {
-                ForEach(Array(featured.enumerated()), id: \.element.id) { i, f in
-                    Button { open(.match(f), frameID: "hero") } label: { HeroCard(match: f) }
-                        .buttonStyle(PressStyle())
-                        .tag(i)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 0) {
+                    ForEach(Array(featured.enumerated()), id: \.element.id) { i, f in
+                        Button { open(.match(f), frameID: "hero") } label: { HeroCard(match: f) }
+                            .buttonStyle(PressStyle())
+                            .containerRelativeFrame(.horizontal)
+                            .id(i)
+                    }
                 }
+                .scrollTargetLayout()
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding(get: { heroIndex as Int? }, set: { if let v = $0 { heroIndex = v } }))
             .frame(height: height - 14)
             .reportFrame("hero")
             if featured.count > 1 {
@@ -297,18 +307,25 @@ struct ScoresView: View {
         Haptic.tap(); Sfx.play(.app)
         panelFrom = frames[frameID] ?? CGRect(x: 16, y: 0, width: 160, height: cardH)
         panel = p
-        expanded = false
+        expanded = false; showContent = false
         DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.46, dampingFraction: 0.86)) { expanded = true }
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { expanded = true }
+        }
+        // heavy detail content only appears once the card has finished growing
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+            if panel != nil && expanded { withAnimation(.easeOut(duration: 0.22)) { showContent = true } }
         }
     }
 
     private func close(animated: Bool = true) {
         guard panel != nil else { return }
-        if !animated { panel = nil; expanded = false; return }
+        if !animated { panel = nil; expanded = false; showContent = false; return }
         Haptic.tap()
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) { expanded = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { if !expanded { panel = nil } }
+        withAnimation(.easeIn(duration: 0.12)) { showContent = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { expanded = false }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !expanded { panel = nil } }
     }
 
     private var panelView: some View {
@@ -317,8 +334,8 @@ struct ScoresView: View {
             let r = expanded ? target : panelFrom
             let shape = RoundedRectangle(cornerRadius: expanded ? 30 : 22, style: .continuous)
             ZStack(alignment: .top) {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(Neon.surface.opacity(0.78))
+                shape.fill(Neon.surface.opacity(0.97))
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), .clear], startPoint: .top, endPoint: .bottom))
                 VStack(spacing: 0) {
                     HStack {
                         Button { close() } label: {
@@ -339,10 +356,11 @@ struct ScoresView: View {
                         } else { Color.clear.frame(width: 38, height: 38) }
                     }
                     .padding(.horizontal, 10).padding(.top, 10)
-                    panelContent
+                    if showContent { panelContent.transition(.opacity) }
+                    else { Spacer(minLength: 0) }
                 }
                 .opacity(expanded ? 1 : 0)
-                .animation(.easeInOut(duration: 0.25).delay(expanded ? 0.12 : 0), value: expanded)
+                .animation(.easeOut(duration: 0.2), value: expanded)
             }
             .frame(width: r.width, height: r.height)
             .clipShape(shape)
@@ -394,12 +412,11 @@ extension View {
         background {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(Neon.surface.opacity(0.45))
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.08), .clear], startPoint: .top, endPoint: .bottom))
+                shape.fill(Neon.surface.opacity(0.72))
+                shape.fill(LinearGradient(colors: [Color.white.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom))
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.white.opacity(0.13), lineWidth: 1))
+        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
 
@@ -475,8 +492,7 @@ struct HeroCard: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
             ZStack {
-                shape.fill(.ultraThinMaterial)
-                shape.fill(Neon.surface.opacity(0.4))
+                shape.fill(Neon.surface.opacity(0.72))
                 shape.fill(LinearGradient(colors: [awayColor.opacity(0.28), .clear, homeColor.opacity(0.28)], startPoint: .leading, endPoint: .trailing))
             }
         }

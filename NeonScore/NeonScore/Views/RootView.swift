@@ -37,7 +37,7 @@ struct RootView: View {
     }
 }
 
-/// Docked tab bar: full width, sits on the bottom edge. A beam of light marks the active tab.
+/// Floating tab bar: a slim glass capsule. The active tab opens up into a cyan pill with its name.
 struct FloatingTabBar: View {
     let tab: Int
     let items: [(String, String)]
@@ -45,58 +45,46 @@ struct FloatingTabBar: View {
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(0..<items.count, id: \.self) { i in
                 let on = tab == i
                 Button {
                     if tab != i { Sfx.play(.app); Haptic.tap(); onSelect(i) }
                 } label: {
-                    VStack(spacing: 4) {
+                    HStack(spacing: 6) {
                         Image(systemName: items[i].1).font(.system(size: 18, weight: .semibold))
-                            .symbolEffect(.bounce, value: on)
-                            .shadow(color: on ? Neon.cyan.opacity(0.9) : .clear, radius: 7)
-                        Text(items[i].0.uppercased()).font(NF.label(9, .heavy)).tracking(1.1).lineLimit(1).minimumScaleFactor(0.7)
-                    }
-                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.45))
-                    .frame(maxWidth: .infinity).padding(.top, 11).padding(.bottom, 6)
-                    .background(alignment: .top) {
+                            .shadow(color: on ? Neon.cyan.opacity(0.8) : .clear, radius: 6)
                         if on {
-                            ZStack(alignment: .top) {
-                                // light cone falling from the top edge onto the active tab
-                                LinearGradient(colors: [Neon.cyan.opacity(0.30), .clear], startPoint: .top, endPoint: .bottom)
-                                    .mask(Trapezoid())
-                                Capsule().fill(Neon.cyan).frame(width: 30, height: 3)
-                                    .shadow(color: Neon.cyan, radius: 6)
-                            }
-                            .matchedGeometryEffect(id: "tabBeam", in: ns)
+                            Text(items[i].0.uppercased()).font(NF.title(14, .heavy)).tracking(0.9).lineLimit(1)
+                                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
                         }
                     }
+                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.5))
+                    .padding(.horizontal, on ? 14 : 11).frame(height: 44)
+                    .background {
+                        if on {
+                            Capsule().fill(Neon.cyan.opacity(0.16))
+                                .overlay(Capsule().strokeBorder(Neon.cyan.opacity(0.55), lineWidth: 1))
+                                .matchedGeometryEffect(id: "tabPill", in: ns)
+                        }
+                    }
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(6)
         .background {
-            ZStack(alignment: .top) {
-                Rectangle().fill(.ultraThinMaterial)
-                Rectangle().fill(Neon.black.opacity(0.72))
-                LinearGradient(colors: [.clear, Neon.cyan.opacity(0.9), Neon.magenta.opacity(0.8), .clear],
-                               startPoint: .leading, endPoint: .trailing)
-                    .frame(height: 1)
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                Capsule().fill(Neon.black.opacity(0.55))
+                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom))
             }
-            .ignoresSafeArea(edges: .bottom)
         }
-        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: tab)
-    }
-}
-
-private struct Trapezoid: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.midX - 16, y: 0)); p.addLine(to: CGPoint(x: r.midX + 16, y: 0))
-        p.addLine(to: CGPoint(x: r.maxX - 6, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX + 6, y: r.maxY))
-        p.closeSubpath()
-        return p
+        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .padding(.bottom, 6)
+        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: tab)
     }
 }
 
@@ -104,6 +92,7 @@ private struct Trapezoid: Shape {
 struct SportPicker: View {
     @Binding var selection: Sport
     var onChange: (Sport) -> Void
+    var inset: CGFloat = 16
     @Namespace private var ns
 
     var body: some View {
@@ -144,7 +133,7 @@ struct SportPicker: View {
             .frame(height: 3)
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, inset)
     }
 }
 

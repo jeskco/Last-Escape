@@ -53,7 +53,7 @@ struct MatchDetailView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }
-            .contentMargins(.bottom, embedded ? 16 : 100, for: .scrollContent)
+            .contentMargins(.bottom, embedded ? 16 : 76, for: .scrollContent)
             .refreshable { await load() }
         }
         .navigationTitle(embedded ? "" : match.group)
