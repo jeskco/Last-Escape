@@ -8,7 +8,6 @@ struct ArticleView: View {
     let article: Article
     @State private var content: ArticleContent?
     @State private var loading = true
-    @State private var showWeb = false          // only used automatically when the story can't be rebuilt
     @State private var related: [Article] = []
 
     private var videos: [ArticleVideo] {
@@ -20,13 +19,9 @@ struct ArticleView: View {
     var body: some View {
         ZStack {
             NeonBackground()
-            if showWeb, let link = article.link {
-                ArticleWebView(url: link).ignoresSafeArea(edges: .bottom)
-            } else {
-                reader
-            }
+            reader
         }
-        .navigationTitle(showWeb ? "ESPN" : "")
+        .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -38,8 +33,6 @@ struct ArticleView: View {
         .task {
             content = try? await ESPNService.shared.articleContent(article)
             loading = false
-            let empty = content == nil || (!(content?.hasText ?? false) && videos.isEmpty)
-            if empty && article.link != nil { showWeb = true }
         }
         .task {
             guard let sport = article.sport else { return }
@@ -70,6 +63,7 @@ struct ArticleView: View {
                     ForEach(sections(content?.blocks ?? [])) { sec in
                         sectionView(sec).padding(.horizontal, 16)
                     }
+                    if !(content?.hasText ?? false) { noStoryCard.padding(.horizontal, 16) }
                 }
                 if !related.isEmpty { relatedRow }
                 if let link = article.link {
@@ -86,6 +80,18 @@ struct ArticleView: View {
             .containerRelativeFrame(.horizontal)
             .padding(.top, 4).padding(.bottom, 30)
         }
+    }
+
+    /// Shown for video-only stories: our own page, never the ESPN site.
+    private var noStoryCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ABOUT THIS STORY").font(NF.label(11, .heavy)).tracking(1.6).foregroundStyle(Neon.cyan)
+            Text(videos.first?.title ?? article.headline).font(NF.body(16, .semibold)).fixedSize(horizontal: false, vertical: true)
+            Text("This one is a video report with no written article. More stories on the same sport are below.")
+                .font(NF.body(14)).foregroundStyle(Neon.textDim)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonCard(padding: 14)
     }
 
     @ViewBuilder private var mediaCard: some View {

@@ -661,7 +661,18 @@ private struct PropPlayerCard: View {
                 }
             }
         } else if games.isEmpty {
-            Text("Recent games unavailable").font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint)
+            // Game log not available: still show the market's view so the card is never empty.
+            HStack(spacing: 8) {
+                if let m = main {
+                    Text("KALSHI LINE").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
+                    Text(chipLabel(m)).font(NF.title(20, .heavy))
+                    Text("\(pct(m.yesProb))% to hit").font(NF.label(12, .heavy)).foregroundStyle(isRealistic(m) ? Neon.win : Neon.textDim)
+                }
+                Spacer()
+                Text("no recent games found").font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         } else {
             let hits = line.map { l in games.filter { $0.1 >= l }.count } ?? 0
             HStack(alignment: .center, spacing: 6) {

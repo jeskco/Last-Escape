@@ -316,6 +316,14 @@ struct ESPNService {
         content.videos = videos
 
         var blocks = HTMLText.blocks(from: item["story"].string ?? "")
+        if !blocks.contains(where: { if case .text = $0 { return true } else { return false } }) {
+            // Video stories carry no article body: use their written descriptions instead.
+            var texts: [String] = []
+            for t in [item["description"].string, item["video"][0]["description"].string, article.summary] {
+                if let t, !t.trimmingCharacters(in: .whitespaces).isEmpty, !texts.contains(t) { texts.append(t) }
+            }
+            blocks += texts.enumerated().map { ArticleBlock.text($0.offset, $0.element) }
+        }
         // Weave the article's extra photos between paragraphs.
         let photos: [(URL, String?)] = item["images"].array.dropFirst().compactMap { i in
             guard let u = i["url"].url else { return nil }
