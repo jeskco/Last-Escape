@@ -8,7 +8,7 @@ struct ScreenTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(eyebrow.uppercased()).font(NF.label(11, .heavy)).tracking(3.2).foregroundStyle(Neon.gradient)
-            Text(title.uppercased()).font(NF.title(48, .black)).tracking(1).foregroundStyle(.white)
+            Text(title.uppercased()).font(NF.title(40, .black)).tracking(1).foregroundStyle(.white)
                 .lineLimit(1).minimumScaleFactor(0.7).padding(.top, -2)
             if let subtitle {
                 Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim).lineLimit(1).padding(.top, 1)
@@ -146,6 +146,8 @@ struct StandingsView: View {
     @State private var groups: [StandingGroup] = []
     @State private var loading = true
     @State private var failed = false
+    @State private var groupIndex = 0
+    @Namespace private var groupNS
 
     var body: some View {
         NavigationStack {
@@ -160,7 +162,11 @@ struct StandingsView: View {
                             Text(failed ? "Couldn't load standings." : "No standings available.")
                                 .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50)
                         }
-                        ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in groupCard(g, index: i) }
+                        if groups.count > 1 { groupPicker }
+                        if groups.indices.contains(groupIndex) {
+                            groupCard(groups[groupIndex], index: 0).id("\(sport.rawValue)-\(groupIndex)")
+                                .transition(.opacity.combined(with: .offset(y: 10)))
+                        }
                     }
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
@@ -171,6 +177,29 @@ struct StandingsView: View {
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
             .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .task { await load() }
+        }
+    }
+
+    private var groupPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
+                    let on = groupIndex == i
+                    Button { Haptic.tap(); Sfx.play(.app); withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { groupIndex = i } } label: {
+                        Text(g.name.uppercased()).font(NF.title(16, .heavy)).tracking(1).lineLimit(1)
+                            .padding(.horizontal, 13).padding(.vertical, 6)
+                            .foregroundStyle(on ? Neon.black : Color.white.opacity(0.85))
+                            .background {
+                                ZStack {
+                                    Capsule().fill(Color.white.opacity(0.07))
+                                    if on { Capsule().fill(Neon.cyan).matchedGeometryEffect(id: "groupPill", in: groupNS) }
+                                }
+                            }
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -236,7 +265,7 @@ struct StandingsView: View {
                     .frame(width: colW, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 8)
+        .padding(.horizontal, 8).padding(.vertical, 6)
         .background(fav ? Neon.magenta.opacity(0.14) : (index % 2 == 1 ? Color.white.opacity(0.04) : Color.clear),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .leading) {
@@ -253,7 +282,7 @@ struct StandingsView: View {
     }
 
     private func load() async {
-        loading = true; failed = false
+        loading = true; failed = false; groupIndex = 0
         let requested = sport
         do { let g = try await ESPNService.shared.standings(requested); if requested == sport { groups = g } }
         catch { if requested == sport { groups = []; failed = true } }
@@ -267,6 +296,7 @@ struct NewsView: View {
     @State private var articles: [Article] = []
     @State private var loading = true
     @State private var previewOn = false
+    @Environment(\.tabActive) private var tabActive
 
     var body: some View {
         NavigationStack {
@@ -309,10 +339,10 @@ struct NewsView: View {
     private func hero(_ a: Article) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
         return Color.clear
-            .frame(height: 250)
+            .frame(height: 215)
             .overlay { RemoteImage(url: a.image) }
             .overlay {
-                if a.isVideo, previewOn, let v = a.videoURL {
+                if a.isVideo, previewOn, tabActive, let v = a.videoURL {
                     MutedPreview(url: v).transition(.opacity)
                 }
             }

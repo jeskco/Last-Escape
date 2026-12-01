@@ -2,12 +2,14 @@ import SwiftUI
 import AVKit
 import WebKit
 
-/// In-app article reader: story text, photos and video all stay inside NeonScore.
+/// In-app article reader. The whole story page is rebuilt as cards: media, headline, the gist,
+/// story sections, quotes, photo galleries and more stories, all inside NeonScore.
 struct ArticleView: View {
     let article: Article
     @State private var content: ArticleContent?
     @State private var loading = true
-    @State private var showWeb = false
+    @State private var showWeb = false          // only used automatically when the story can't be rebuilt
+    @State private var related: [Article] = []
 
     private var videos: [ArticleVideo] {
         if let v = content?.videos, !v.isEmpty { return v }
@@ -24,108 +26,264 @@ struct ArticleView: View {
                 reader
             }
         }
-        .navigationTitle(showWeb ? "ESPN" : "News")
+        .navigationTitle(showWeb ? "ESPN" : "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                HStack(spacing: 14) {
-                    if article.link != nil {
-                        Button { Haptic.tap(); withAnimation(.snappy) { showWeb.toggle() } } label: {
-                            Image(systemName: showWeb ? "doc.plaintext" : "globe").foregroundStyle(Neon.cyan)
-                        }
-                    }
-                    if let link = article.link {
-                        ShareLink(item: link) { Image(systemName: "square.and.arrow.up").foregroundStyle(Neon.cyan) }
-                    }
+                if let link = article.link {
+                    ShareLink(item: link) { Image(systemName: "square.and.arrow.up").foregroundStyle(Neon.cyan) }
                 }
             }
         }
         .task {
             content = try? await ESPNService.shared.articleContent(article)
             loading = false
-            // If the reader couldn't build anything, fall back to the full page, still inside the app.
             let empty = content == nil || (!(content?.hasText ?? false) && videos.isEmpty)
             if empty && article.link != nil { showWeb = true }
         }
+        .task {
+            guard let sport = article.sport else { return }
+            let list = (try? await ESPNService.shared.news(sport)) ?? []
+            related = Array(list.filter { $0.id != article.id }.prefix(8))
+        }
+    }
+
+    // MARK: Layout
+
+    private var readMinutes: Int? {
+        let words = (content?.blocks ?? []).reduce(0) { n, b in
+            if case .text(_, let t) = b { return n + t.split(separator: " ").count }
+            return n
+        }
+        return words > 80 ? max(1, Int((Double(words) / 210).rounded())) : nil
     }
 
     private var reader: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                media
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(article.headline).font(NF.title(36, .black)).tracking(0.3)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        if let by = content?.byline, !by.isEmpty { Text(by.uppercased()).font(NF.label(12, .heavy)).tracking(0.8).foregroundStyle(Neon.cyan) }
-                        if let d = article.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
+            VStack(spacing: 14) {
+                mediaCard.padding(.horizontal, 16)
+                headlineCard.padding(.horizontal, 16)
+                if !article.summary.isEmpty { gistCard.padding(.horizontal, 16) }
+                if loading {
+                    VStack(spacing: 10) { SkeletonCard(height: 120); SkeletonCard(height: 120) }.padding(.horizontal, 16)
+                } else {
+                    ForEach(sections(content?.blocks ?? [])) { sec in
+                        sectionView(sec).padding(.horizontal, 16)
                     }
                 }
-                if !article.summary.isEmpty {
-                    Text(article.summary).font(NF.body(17, .semibold)).foregroundStyle(.white.opacity(0.92))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Rectangle().fill(Neon.gradient).frame(height: 2).clipShape(Capsule())
-
-                if loading {
-                    VStack(spacing: 10) {
-                        SkeletonCard(height: 16); SkeletonCard(height: 16); SkeletonCard(height: 16)
-                    }.padding(.top, 6)
-                } else if let blocks = content?.blocks, !blocks.isEmpty {
-                    ForEach(blocks) { b in blockView(b) }
-                }
-
-                if article.link != nil {
-                    Button { Haptic.tap(); withAnimation(.snappy) { showWeb = true } } label: {
-                        Label("Open full page in app", systemImage: "globe")
-                            .font(NF.label(14, .heavy)).tracking(0.6)
+                if !related.isEmpty { relatedRow }
+                if let link = article.link {
+                    ShareLink(item: link) {
+                        Label("Share this story", systemImage: "square.and.arrow.up")
+                            .font(NF.title(17, .heavy)).tracking(1)
                             .frame(maxWidth: .infinity).padding(.vertical, 13)
                             .foregroundStyle(Neon.cyan)
-                            .background(Neon.cyan.opacity(0.14), in: Capsule())
+                            .background(Neon.cyan.opacity(0.13), in: Capsule())
                     }
-                    .buttonStyle(PressStyle())
-                    .padding(.top, 8)
+                    .padding(.horizontal, 16)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 8)
-            .padding(.bottom, 40)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .containerRelativeFrame(.horizontal)
+            .padding(.top, 4).padding(.bottom, 30)
         }
     }
 
-    @ViewBuilder private var media: some View {
+    @ViewBuilder private var mediaCard: some View {
         if !videos.isEmpty {
-            ForEach(Array(videos.enumerated()), id: \.element.id) { i, v in InlineVideo(video: v, autoplay: i == 0) }
+            VStack(spacing: 12) {
+                ForEach(Array(videos.enumerated()), id: \.element.id) { i, v in InlineVideo(video: v, autoplay: i == 0) }
+            }
         } else if let img = article.image {
-            RemoteImage(url: img).aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+            Color.clear.aspectRatio(16 / 10, contentMode: .fit)
+                .overlay { RemoteImage(url: img) }
+                .overlay { LinearGradient(colors: [.clear, Color.black.opacity(0.35)], startPoint: .center, endPoint: .bottom) }
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
+                .shadow(color: .black.opacity(0.4), radius: 12, y: 6)
         }
     }
 
-    @ViewBuilder private func blockView(_ b: ArticleBlock) -> some View {
-        switch b {
-        case .text(_, let t):
-            Text(t).font(NF.body(17, .regular)).lineSpacing(5).foregroundStyle(.white.opacity(0.9))
+    private var headlineCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                if let sport = article.sport {
+                    Text(sport.title).font(NF.label(11, .heavy)).tracking(1).foregroundStyle(Neon.black)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(sport.accent, in: Capsule())
+                }
+                if article.isVideo {
+                    Label("VIDEO", systemImage: "play.fill").font(NF.label(11, .heavy)).tracking(1).foregroundStyle(Neon.magenta)
+                }
+                Spacer(minLength: 0)
+                if let m = readMinutes {
+                    Label("\(m) min read", systemImage: "clock").font(NF.label(11, .semibold)).foregroundStyle(Neon.textDim)
+                }
+            }
+            Text(article.headline).font(NF.title(34, .black)).tracking(0.3)
                 .fixedSize(horizontal: false, vertical: true)
-        case .heading(_, let t):
-            Text(t).font(NF.title(28, .heavy)).tracking(0.4).padding(.top, 6)
-                .fixedSize(horizontal: false, vertical: true)
-        case .quote(_, let t):
-            HStack(alignment: .top, spacing: 12) {
-                Capsule().fill(Neon.magenta).frame(width: 4)
-                Text(t).font(NF.body(17, .medium)).italic().foregroundStyle(.white.opacity(0.85))
+            HStack(spacing: 8) {
+                if let by = content?.byline, !by.isEmpty {
+                    Text(by.uppercased()).font(NF.label(12, .heavy)).tracking(0.8).foregroundStyle(Neon.cyan).lineLimit(1)
+                }
+                if let d = article.published {
+                    Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonCard(padding: 16)
+    }
+
+    private var gistCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Capsule().fill(Neon.gradient).frame(width: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("THE GIST").font(NF.label(11, .heavy)).tracking(1.6).foregroundStyle(Neon.cyan)
+                Text(article.summary).font(NF.body(16, .semibold)).foregroundStyle(.white.opacity(0.94))
                     .fixedSize(horizontal: false, vertical: true)
             }
-        case .image(_, let url, let caption):
-            VStack(alignment: .leading, spacing: 6) {
-                RemoteImage(url: url).aspectRatio(16 / 9, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                if let caption, !caption.isEmpty {
-                    Text(caption).font(NF.label(12, .medium)).foregroundStyle(Neon.textFaint).fixedSize(horizontal: false, vertical: true)
-                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonCard(padding: 14)
+    }
+
+    // MARK: Sections
+
+    private struct GalleryItem: Identifiable, Hashable { var id: URL { url }; let url: URL; let caption: String? }
+    private enum StoryPart: Identifiable {
+        case text(Int, String?, [String])
+        case quote(Int, String)
+        case gallery(Int, [GalleryItem])
+        var id: Int {
+            switch self { case .text(let i, _, _), .quote(let i, _), .gallery(let i, _): return i }
+        }
+    }
+
+    private func sections(_ blocks: [ArticleBlock]) -> [StoryPart] {
+        var out: [StoryPart] = []
+        var title: String? = nil
+        var paras: [String] = []
+        var gallery: [GalleryItem] = []
+        var n = 0
+        func flushText() {
+            if !paras.isEmpty { out.append(.text(n, title, paras)); n += 1 }
+            title = nil; paras = []
+        }
+        func flushGallery() {
+            if !gallery.isEmpty { out.append(.gallery(n, gallery)); n += 1; gallery = [] }
+        }
+        for b in blocks {
+            switch b {
+            case .heading(_, let t): flushGallery(); flushText(); title = t
+            case .text(_, let t):
+                flushGallery(); paras.append(t)
+                if paras.count >= 4 { flushText() }
+            case .quote(_, let t): flushGallery(); flushText(); out.append(.quote(n, t)); n += 1
+            case .image(_, let u, let c): flushText(); gallery.append(GalleryItem(url: u, caption: c))
             }
         }
+        flushText(); flushGallery()
+        return out
+    }
+
+    @ViewBuilder private func sectionView(_ sec: StoryPart) -> some View {
+        switch sec {
+        case .text(_, let title, let paras):
+            VStack(alignment: .leading, spacing: 10) {
+                if let title { Text(title).font(NF.title(24, .heavy)).tracking(0.4).fixedSize(horizontal: false, vertical: true) }
+                ForEach(Array(paras.enumerated()), id: \.offset) { _, t in
+                    Text(t).font(NF.body(16, .regular)).lineSpacing(5).foregroundStyle(.white.opacity(0.9))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .neonCard(padding: 16)
+        case .quote(_, let t):
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "quote.opening").font(.system(size: 20, weight: .black)).foregroundStyle(Neon.magenta)
+                Text(t).font(NF.body(18, .semibold)).italic().foregroundStyle(.white)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .neonCard(highlight: true, padding: 16)
+        case .gallery(_, let items):
+            galleryCard(items)
+        }
+    }
+
+    @ViewBuilder private func galleryCard(_ items: [GalleryItem]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        VStack(alignment: .leading, spacing: 8) {
+            if items.count == 1, let it = items.first {
+                Color.clear.aspectRatio(16 / 10, contentMode: .fit)
+                    .overlay { RemoteImage(url: it.url) }
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(Color.white.opacity(0.12)))
+                if let c = it.caption, !c.isEmpty {
+                    Text(c).font(NF.label(12, .medium)).foregroundStyle(Neon.textFaint).fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Label("\(items.count) PHOTOS", systemImage: "photo.on.rectangle.angled")
+                    .font(NF.label(11, .heavy)).tracking(1.2).foregroundStyle(Neon.cyan)
+                TabView {
+                    ForEach(items) { it in
+                        RemoteImage(url: it.url)
+                            .overlay(alignment: .bottomLeading) {
+                                if let c = it.caption, !c.isEmpty {
+                                    Text(c).font(NF.label(12, .semibold)).foregroundStyle(.white).lineLimit(2)
+                                        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                                }
+                            }
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .automatic))
+                .frame(height: 230)
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color.white.opacity(0.12)))
+            }
+        }
+    }
+
+    // MARK: More stories
+
+    private var relatedTitle: String {
+        if let sport = article.sport { return "More from " + sport.title }
+        return "More stories"
+    }
+
+    private var relatedRow: some View {
+        VStack(spacing: 10) {
+            SectionTitle(text: relatedTitle).padding(.horizontal, 20)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(related) { a in
+                        NavigationLink(value: a) { relatedCard(a) }.buttonStyle(PressStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    private func relatedCard(_ a: Article) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
+            Color.clear.frame(width: 210, height: 118)
+                .overlay { RemoteImage(url: a.image) }
+                .overlay(alignment: .topTrailing) {
+                    if a.isVideo {
+                        Image(systemName: "play.fill").font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 28, height: 28).background(Neon.magenta.opacity(0.9), in: Circle()).padding(8)
+                    }
+                }
+                .clipped()
+            Text(a.headline).font(NF.body(14, .bold)).multilineTextAlignment(.leading).lineLimit(3)
+                .padding(10).frame(width: 210, height: 72, alignment: .topLeading)
+        }
+        .background(Neon.surface.opacity(0.85))
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.12)))
     }
 }
 
@@ -223,6 +381,8 @@ struct ArticleWebView: UIViewRepresentable {
         web.backgroundColor = .black
         web.scrollView.backgroundColor = .black
         web.allowsBackForwardNavigationGestures = true
+        web.scrollView.showsVerticalScrollIndicator = false
+        web.scrollView.showsHorizontalScrollIndicator = false
         web.load(URLRequest(url: url))
         return web
     }

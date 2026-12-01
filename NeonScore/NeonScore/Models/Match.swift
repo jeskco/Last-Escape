@@ -217,6 +217,7 @@ struct Article: Identifiable, Hashable {
     var type: String? = nil
     var videoURL: URL? = nil
     var apiURL: URL? = nil
+    var sport: Sport? = nil
     var isVideo: Bool { videoURL != nil || (type ?? "").lowercased().contains("media") }
 }
 

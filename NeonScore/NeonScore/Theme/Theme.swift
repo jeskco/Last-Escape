@@ -241,6 +241,16 @@ enum Haptic {
     static func success() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
 }
 
+// MARK: - Tab activity (inactive tabs stop doing expensive work)
+
+private struct TabActiveKey: EnvironmentKey { static let defaultValue = true }
+extension EnvironmentValues {
+    var tabActive: Bool {
+        get { self[TabActiveKey.self] }
+        set { self[TabActiveKey.self] = newValue }
+    }
+}
+
 // MARK: - Backgrounds & surfaces
 
 struct NeonBackground: View {
@@ -248,11 +258,12 @@ struct NeonBackground: View {
     @AppStorage("bgVideo") private var bgVideo = true
     @AppStorage("bgTheme") private var bgTheme = "aurora"
     @Environment(\.scenePhase) private var phase
+    @Environment(\.tabActive) private var tabActive
 
     var body: some View {
         ZStack {
             Neon.black
-            if bgVideo {
+            if bgVideo && tabActive {
                 AmbientVideoView().opacity(0.62)
             } else if let img = Art.image("bg_home") {
                 GeometryReader { g in
@@ -286,7 +297,7 @@ struct NeonCard: ViewModifier {
     var tint: Color? = nil
 
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return content
             .padding(padding)
             .background(
@@ -317,9 +328,9 @@ extension View {
 struct PressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.975 : 1)
+            .brightness(configuration.isPressed ? -0.04 : 0)
+            .animation(.interactiveSpring(response: 0.22, dampingFraction: 0.78), value: configuration.isPressed)
     }
 }
 

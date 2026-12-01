@@ -50,7 +50,7 @@ struct ScoresView: View {
             ZStack {
                 NeonBackground(sport: store.sport)
                 ScrollView {
-                    VStack(spacing: 18) {
+                    VStack(spacing: 12) {
                         header
                         SportPicker(selection: Binding(get: { store.sport }, set: { _ in })) { s in
                             Sfx.play(.app); Haptic.tap(); filter = .all; store.select(s)
@@ -97,7 +97,7 @@ struct ScoresView: View {
     }
 
     private var featuredSection: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             SectionTitle(text: liveCount > 0 ? "Featured · live" : "Featured", trailing: "\(featured.count) games")
                 .padding(.horizontal, 16)
             if featured.count == 1, let m = featured.first {
@@ -209,7 +209,7 @@ struct DateStrip: View {
                                     .font(NF.label(11, .heavy)).tracking(0.6)
                                 Text(day.formatted(.dateTime.day())).font(NF.display(24, .heavy))
                             }
-                            .frame(width: 58, height: 58)
+                            .frame(width: 52, height: 50)
                             .foregroundStyle(on ? Neon.black : Color.white)
                             .background {
                                 ZStack {
@@ -247,7 +247,7 @@ struct FeaturedCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             HStack {
                 Text(match.group.uppercased()).font(NF.label(12, .heavy)).tracking(1).foregroundStyle(Neon.textDim).lineLimit(1)
                 Spacer()
@@ -261,7 +261,7 @@ struct FeaturedCard: View {
             if let meta { Text(meta).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint).lineLimit(1) }
         }
         .frame(maxWidth: .infinity)
-        .padding(16)
+        .padding(14)
         .background(
             ZStack {
                 shape.fill(Neon.surface.opacity(0.86))
@@ -300,7 +300,7 @@ struct FeaturedCard: View {
 
     private func team(_ s: Side) -> some View {
         VStack(spacing: 6) {
-            LogoView(side: s, sport: match.sport, size: 64)
+            LogoView(side: s, sport: match.sport, size: 52)
             Text(match.sport.isTennis ? s.name : s.short).font(NF.label(14, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
             if let r = s.record { Text(r).font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1) }
         }
@@ -320,7 +320,7 @@ struct FeaturedCard: View {
                 Text("–").foregroundStyle(Neon.textFaint)
                 Text(match.home.score).frame(maxWidth: .infinity, alignment: .leading)
             }
-            .font(NF.display(46, .black)).lineLimit(1).minimumScaleFactor(0.5)
+            .font(NF.display(42, .black)).lineLimit(1).minimumScaleFactor(0.5)
             .contentTransition(.numericText())
             .animation(.snappy, value: match.away.score + match.home.score)
         }

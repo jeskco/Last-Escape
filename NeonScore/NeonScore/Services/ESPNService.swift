@@ -275,7 +275,8 @@ struct ESPNService {
                            published: MatchParser.parseDate(a["published"].string),
                            type: a["type"].string,
                            videoURL: Self.videoURL(in: a["video"][0]) ?? Self.videoURL(in: a),
-                           apiURL: a["links"]["api"]["news"]["href"].url)
+                           apiURL: a["links"]["api"]["news"]["href"].url,
+                           sport: sport)
         }
     }
 

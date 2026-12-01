@@ -334,6 +334,7 @@ struct MarketBrowserView: View {
             doneBar
         }
         .preferredColorScheme(.dark)
+        .scrollIndicators(.hidden)
         .task(id: "\(sport.rawValue)-\(catIndex)") { await load() }
     }
 
@@ -525,5 +526,6 @@ struct AIKeySheet: View {
             }
         }
         .preferredColorScheme(.dark)
+        .scrollIndicators(.hidden)
     }
 }

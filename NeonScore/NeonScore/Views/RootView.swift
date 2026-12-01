@@ -14,16 +14,20 @@ struct RootView: View {
             ForEach(0..<items.count, id: \.self) { i in
                 if visited.contains(i) {
                     page(i)
+                        .environment(\.tabActive, tab == i)
                         .opacity(tab == i ? 1 : 0)
+                        .offset(x: tab == i ? 0 : (i < tab ? -22 : 22))
                         .allowsHitTesting(tab == i)
                         .accessibilityHidden(tab != i)
                 }
             }
         }
+        .animation(.easeOut(duration: 0.24), value: tab)
+        .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             FloatingTabBar(tab: tab, items: items) { i in
                 visited.insert(i)
-                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { tab = i }
+                tab = i
             }
         }
     }
@@ -71,8 +75,13 @@ struct FloatingTabBar: View {
             }
         }
         .padding(6)
-        .background(Neon.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
+                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Neon.black.opacity(0.55))
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
         .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
         .padding(.horizontal, 12).padding(.bottom, 4)
     }
