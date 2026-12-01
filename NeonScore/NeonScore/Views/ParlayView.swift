@@ -215,7 +215,7 @@ struct ParlayView: View {
                 Label("AI", systemImage: "sparkles").font(NF.label(11, .heavy)).foregroundStyle(Neon.cyan)
                 Text(ai).font(NF.body(14, .medium)).foregroundStyle(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
             } else if !AIService.hasKey {
-                Text("Add an AI key (top right, Gemini is free) for automatic AI commentary as the games play.")
+                Text("Add an AI key (top right) for automatic AI commentary as the games play.")
                     .font(NF.label(12, .medium)).foregroundStyle(Neon.textFaint)
             }
         }
@@ -465,38 +465,24 @@ struct MarketBrowserView: View {
 // MARK: - AI key
 
 struct AIKeyCard: View {
-    @State private var provider = AIService.provider
     @State private var text = ""
-    @State private var saved = AIService.hasKey
-    @State private var tick = 0
+    @State private var saved = !(Secrets.get(AIService.keyName) ?? "").isEmpty
     @AppStorage("aiAutoLive") private var autoLive = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionTitle(text: "AI analyst")
-            HStack(spacing: 8) {
-                ForEach(AIProvider.allCases) { p in
-                    let on = provider == p
-                    Button {
-                        Haptic.tap(); provider = p; AIService.provider = p; text = ""; saved = AIService.hasKey
-                    } label: {
-                        Text(p.title.uppercased()).font(NF.title(16, .heavy)).tracking(1)
-                            .frame(maxWidth: .infinity).padding(.vertical, 7)
-                            .foregroundStyle(on ? Neon.black : Color.white.opacity(0.85))
-                            .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
-                    }
-                    .buttonStyle(PressStyle())
-                }
-            }
-            Text("\(provider.help) Your key stays on this device and is sent only to \(provider == .gemini ? "Google" : "Anthropic"). Without a key you still get the on-device math, flags and live scores.")
+            Label(AIService.hasKey ? "Claude is connected" : "No AI key", systemImage: AIService.hasKey ? "checkmark.seal.fill" : "key.fill")
+                .font(NF.label(14, .heavy)).foregroundStyle(AIService.hasKey ? Neon.win : Neon.gold)
+            Text("The parlay analyst runs on Claude. A key is already built into this app. You can paste a different Anthropic key below to override it. It stays on this device and is sent only to Anthropic.")
                 .font(NF.label(12, .medium)).foregroundStyle(Neon.textDim).fixedSize(horizontal: false, vertical: true)
             HStack {
-                SecureField(saved ? "Key saved · paste a new one to replace" : provider.placeholder, text: $text)
+                SecureField(saved ? "Custom key saved · paste a new one to replace" : "sk-ant-…", text: $text)
                     .font(NF.body(15)).textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button {
                     let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !t.isEmpty else { return }
-                    Secrets.set(t, for: provider.keyName); text = ""; saved = true; Haptic.success()
+                    Secrets.set(t, for: AIService.keyName); text = ""; saved = true; Haptic.success()
                 } label: {
                     Text("SAVE").font(NF.title(15, .heavy)).tracking(1).foregroundStyle(Neon.black)
                         .padding(.horizontal, 12).padding(.vertical, 6).background(Neon.cyan, in: Capsule())
@@ -509,8 +495,8 @@ struct AIKeyCard: View {
                 Text("Auto-update live legs with AI").font(NF.body(14, .semibold))
             }.tint(Neon.cyan)
             if saved {
-                Button(role: .destructive) { Secrets.set("", for: provider.keyName); saved = false } label: {
-                    Text("Remove key").font(NF.label(13, .heavy)).foregroundStyle(Neon.loss)
+                Button(role: .destructive) { Secrets.set("", for: AIService.keyName); saved = false } label: {
+                    Text("Remove custom key").font(NF.label(13, .heavy)).foregroundStyle(Neon.loss)
                 }
             }
         }
