@@ -386,6 +386,7 @@ struct MarketBrowserView: View {
         case .game: gameTab(g)
         case .lines: linesTab(g, catIndex)
         case .props: propsTab(g, catIndex)
+        case .lineup: EmptyView()
         }
     }
 
@@ -910,9 +911,9 @@ private struct LineupBoard: View {
                 .font(NF.label(10.5, .medium)).foregroundStyle(Neon.textFaint).multilineTextAlignment(.center).padding(.horizontal, 20)
         }
         .task(id: "\(away?.teamId ?? "")-\(home?.teamId ?? "")") {
-            async let r1: [RosterPlayer] = away.map { await RosterCache.shared.roster(sport, $0.teamId) } ?? []
-            async let r2: [RosterPlayer] = home.map { await RosterCache.shared.roster(sport, $0.teamId) } ?? []
-            let (x, y) = await (r1, r2)
+            var x: [RosterPlayer] = [], y: [RosterPlayer] = []
+            if let a = away { x = await RosterCache.shared.roster(sport, a.teamId) }
+            if let h = home { y = await RosterCache.shared.roster(sport, h.teamId) }
             awayRoster = x; homeRoster = y
             withAnimation(.smooth(duration: 0.3)) { loaded = true }
         }
