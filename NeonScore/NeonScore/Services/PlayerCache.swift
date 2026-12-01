@@ -23,8 +23,10 @@ actor PlayerCache {
                 let lower = name.lowercased()
                 guard let info = list.first(where: { $0.sport == sport && $0.name.lowercased() == lower })
                         ?? list.first(where: { $0.sport == sport }) else { return Entry() }
-                let log = (try? await ESPNService.shared.recentGames(info)) ?? ([], [])
-                return Entry(info: info, labels: log.labels, rows: log.rows)
+                if let log = try? await ESPNService.shared.recentGames(info) {
+                    return Entry(info: info, labels: log.labels, rows: log.rows)
+                }
+                return Entry(info: info)
             } catch {
                 return Entry(info: nil, labels: [], rows: [])
             }
