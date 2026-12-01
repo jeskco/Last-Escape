@@ -27,12 +27,13 @@ enum Secrets {
 }
 
 enum AIError: LocalizedError {
-    case noKey, http(Int, String), empty
+    case noKey, http(Int, String), empty, failed(String)
     var errorDescription: String? {
         switch self {
         case .noKey: return "Add an AI key (Gemini is free) to get written analysis."
         case .http(let code, let msg): return code == 401 ? "The API key was rejected. Check it and try again." : "AI request failed (\(code)). \(msg)"
         case .empty: return "The AI returned an empty answer."
+        case .failed(let log): return "Gemini couldn't answer.\n" + log
         }
     }
 }
@@ -103,42 +104,51 @@ enum AIService {
     }
 
     private static func askGemini(system: String, prompt: String, maxTokens: Int) async throws -> String {
-        var lastError: Error = AIError.noKey
+        var log: [String] = []
         for model in geminiModels {
             guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else { continue }
-            var req = URLRequest(url: url)
-            req.httpMethod = "POST"
-            req.timeoutInterval = 60
-            req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-            req.setValue("application/json", forHTTPHeaderField: "content-type")
-            let body: [String: Any] = [
-                "systemInstruction": ["parts": [["text": system]]],
-                "contents": [["role": "user", "parts": [["text": prompt]]]],
-                "generationConfig": ["maxOutputTokens": max(maxTokens, 2048), "temperature": 0.6]
-            ]
-            req.httpBody = try JSONSerialization.data(withJSONObject: body)
-            do {
-                let (data, resp) = try await URLSession.shared.data(for: req)
-                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-                let json = JSON(try? JSONSerialization.jsonObject(with: data))
-                let msg = json["error"]["message"].string ?? ""
-                if code == 200 {
-                    let text = json["candidates"][0]["content"]["parts"].array.compactMap { $0["text"].string }.joined()
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !text.isEmpty { return text }
-                    lastError = AIError.empty
-                    continue
+            // First try with light "thinking" so 3.x models answer fast; if the model rejects the setting, retry plain.
+            let thinking: [String: Any]? = model.contains("2.5") ? ["thinkingBudget": 0] : (model.contains("3") ? ["thinkingLevel": "low"] : nil)
+            for useThinking in (thinking == nil ? [false] : [true, false]) {
+                var cfg: [String: Any] = ["maxOutputTokens": max(maxTokens, 4096), "temperature": 0.6]
+                if useThinking, let thinking { cfg["thinkingConfig"] = thinking }
+                var req = URLRequest(url: url)
+                req.httpMethod = "POST"
+                req.timeoutInterval = 30
+                req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+                req.setValue("application/json", forHTTPHeaderField: "content-type")
+                let body: [String: Any] = [
+                    "systemInstruction": ["parts": [["text": system]]],
+                    "contents": [["role": "user", "parts": [["text": prompt]]]],
+                    "generationConfig": cfg
+                ]
+                req.httpBody = try JSONSerialization.data(withJSONObject: body)
+                do {
+                    let (data, resp) = try await URLSession.shared.data(for: req)
+                    let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                    let json = JSON(try? JSONSerialization.jsonObject(with: data))
+                    let msg = json["error"]["message"].string ?? ""
+                    if code == 200 {
+                        let text = json["candidates"][0]["content"]["parts"].array.compactMap { $0["text"].string }.joined()
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !text.isEmpty { return text }
+                        let why = json["candidates"][0]["finishReason"].string ?? json["promptFeedback"]["blockReason"].string ?? "no text"
+                        log.append("\(model): empty answer (\(why))")
+                        break
+                    }
+                    let keyProblem = (code == 400 || code == 403) && msg.lowercased().contains("key")
+                    if keyProblem { throw AIError.http(401, msg) }
+                    log.append("\(model): \(code) \(String(msg.prefix(140)))")
+                    if code == 429 { throw AIError.failed(log.joined(separator: "\n")) }
+                    if code != 400 { break }       // 400 may just be the thinking setting: retry plain; anything else: next model
+                } catch let e as AIError {
+                    throw e
+                } catch {
+                    log.append("\(model): \((error as NSError).localizedDescription)")
+                    break
                 }
-                let keyProblem = (code == 400 || code == 403) && msg.lowercased().contains("key")
-                lastError = AIError.http(keyProblem ? 401 : code, msg)
-                if keyProblem || code == 429 { throw lastError }   // another model won't help
-                continue                                           // 404 / 400 on this model: try the next
-            } catch let e as AIError {
-                throw e
-            } catch {
-                lastError = error
             }
         }
-        throw lastError
+        throw AIError.failed(log.joined(separator: "\n"))
     }
 }
