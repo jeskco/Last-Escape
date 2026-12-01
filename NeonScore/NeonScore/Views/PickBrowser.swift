@@ -17,9 +17,9 @@ struct PickPill: View {
                 Text(top).font(NF.label(10, .heavy)).tracking(0.8).lineLimit(1).minimumScaleFactor(0.7)
                 Text("\(cents)¢").font(NF.title(17, .heavy))
             }
-            .frame(width: width).padding(.vertical, 5)
+            .frame(width: width).padding(.vertical, 6)
             .foregroundStyle(on ? Neon.black : tint)
-            .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.14)), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+            .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.14)), in: Capsule())
         }
         .buttonStyle(PressStyle())
         .animation(.snappy(duration: 0.2), value: on)
@@ -188,8 +188,6 @@ struct MarketBrowserView: View {
 
     // MARK: Body
 
-    private enum PickGroup { case game, players }
-    @State private var group: PickGroup = .game
     @StateObject private var ex = ExpandController<PickPanel>()
 
     struct PickPanel: Equatable { let name: String; let cat: Int }
@@ -214,7 +212,7 @@ struct MarketBrowserView: View {
                 } extra: {
                     SportPicker(selection: $sport, onChange: { s in
                         Sfx.play(.app); Haptic.tap(); ex.close(animated: false)
-                        winners = []; byCat = [:]; games = []; cur = nil; selected = nil; catIndex = 0; group = .game; failed = false
+                        winners = []; byCat = [:]; games = []; cur = nil; selected = nil; catIndex = 0; failed = false
                         Task { await load(for: s) }
                     }, inset: 0)
                 }
@@ -277,7 +275,7 @@ struct MarketBrowserView: View {
         let on = g.id == cur?.id
         return Button {
             Haptic.tap(); Sfx.play(.app)
-            selected = g.id; catIndex = 0; group = .game; propQuery = ""; showAllPlayers = false
+            selected = g.id; catIndex = 0; propQuery = ""; showAllPlayers = false
             rebuildSelected()
         } label: {
             HStack(spacing: 8) {
@@ -303,17 +301,17 @@ struct MarketBrowserView: View {
     private func mainCard(_ g: GameInfo) -> some View {
         VStack(spacing: 10) {
             matchHeader(g)
-            groupSwitch
-            subChips
+            tabRow
             Group {
                 switch kind(catIndex) {
                 case .game: gamePage(g)
                 case .lines: linesPage(g, catIndex)
-                case .props: propsPage(g, catIndex)
-                case .lineup:
-                    LineupBoard(sport: sport, away: g.away, home: g.home, awayShort: g.awayShort, homeShort: g.homeShort,
-                                groups: Dictionary(cats.indices.filter(isPropCat).compactMap { i in catMarkets[i].map { (cats[i].label, $0) } }, uniquingKeysWith: { a, _ in a }),
-                                order: cats.indices.filter { isPropCat($0) && catMarkets[$0] != nil }.map { cats[$0].label }) { m in toggle(m, g, yes: true) }
+                case .props, .lineup:
+                    PlayersBoard(sport: sport, away: g.away, home: g.home, awayShort: g.awayShort, homeShort: g.homeShort,
+                                 groups: Dictionary(cats.indices.filter(isPropCat).compactMap { i in catMarkets[i].map { (cats[i].label, $0) } }, uniquingKeysWith: { a, _ in a }),
+                                 stat: cats.indices.contains(catIndex) ? cats[catIndex].label : "",
+                                 onPick: { m in toggle(m, g, yes: true) },
+                                 onOpen: { name in ex.open(PickPanel(name: name, cat: catIndex), frameID: "row-\(name)") })
                 }
             }
             .id("\(g.id)-\(catIndex)")
@@ -323,6 +321,7 @@ struct MarketBrowserView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .glassTile(radius: 26)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .animation(.snappy(duration: 0.2), value: catIndex)
     }
 
@@ -363,53 +362,24 @@ struct MarketBrowserView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var groupSwitch: some View {
-        HStack(spacing: 0) {
-            ForEach([(PickGroup.game, "GAME LINES", "scalemass.fill"), (PickGroup.players, "PLAYER PROPS", "person.fill")], id: \.1) { item in
-                let on = group == item.0
-                Button {
-                    Haptic.tap(); Sfx.play(.app)
-                    withAnimation(.snappy(duration: 0.2)) {
-                        group = item.0
-                        catIndex = item.0 == .game ? 0 : (playerCats.first ?? 0)
-                        propQuery = ""; showAllPlayers = false
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: item.2).font(.system(size: 12, weight: .bold))
-                        Text(item.1).font(NF.title(15, .heavy)).tracking(1)
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 36)
-                    .foregroundStyle(on ? Neon.black : Color.white.opacity(0.75))
-                    .background { if on { Capsule().fill(Color.white).matchedGeometryEffect(id: "grp", in: ns) } }
-                }
-                .buttonStyle(.plain)
-                .disabled(item.0 == .players && playerCats.isEmpty)
-                .opacity(item.0 == .players && playerCats.isEmpty ? 0.35 : 1)
-            }
-        }
-        .padding(3)
-        .background(Color.white.opacity(0.07), in: Capsule())
-    }
-
-    @ViewBuilder private var subChips: some View {
-        let list = group == .game ? gameCats : playerCats
-        if list.count > 1 {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(list, id: \.self) { i in
-                        let on = catIndex == i
-                        Button { Haptic.tap(); catIndex = i; propQuery = ""; showAllPlayers = false } label: {
-                            Text(catName(i).uppercased()).font(NF.title(14, .heavy)).tracking(0.8)
-                                .padding(.horizontal, 12).frame(height: 30)
-                                .foregroundStyle(on ? Color.white : Color.white.opacity(0.6))
-                                .background(Color.white.opacity(on ? 0.18 : 0.05), in: Capsule())
-                                .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0.5 : 0.08)))
+    /// One plain text-tab row: game lines first, then the player stats.
+    private var tabRow: some View {
+        let list = cats.indices.filter { catMarkets[$0] != nil }
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 18) {
+                ForEach(list, id: \.self) { i in
+                    let on = catIndex == i
+                    Button { Haptic.tap(); Sfx.play(.app); catIndex = i; propQuery = ""; showAllPlayers = false } label: {
+                        VStack(spacing: 4) {
+                            Text((i == 0 ? "GAME" : cats[i].label).uppercased()).font(NF.title(17, .heavy)).tracking(0.8)
+                                .foregroundStyle(on ? Color.white : Color.white.opacity(0.45))
+                            Capsule().fill(on ? Color.white : Color.clear).frame(height: 2)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 4)
         }
     }
 
@@ -424,18 +394,21 @@ struct MarketBrowserView: View {
         Text(t).font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Big two-way button (team to win, over / under).
+    /// Wide capsule choice (team to win, over / under): name on the left, price on the right.
     private func bigChoice(_ title: String, sub: String, cents: Int, on: Bool, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Text(title).font(NF.title(24, .black)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.6)
-                Text("\(cents)¢").font(NF.title(30, .black))
-                Text(sub).font(NF.label(10.5, .heavy)).tracking(0.8).opacity(0.7)
+            HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: -1) {
+                    Text(title).font(NF.title(22, .black)).tracking(0.4).lineLimit(1).minimumScaleFactor(0.6)
+                    Text(sub).font(NF.label(10, .heavy)).tracking(0.6).opacity(0.65).lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                Text("\(cents)¢").font(NF.title(24, .black))
             }
-            .frame(maxWidth: .infinity).frame(height: 96)
+            .padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 62)
             .foregroundStyle(on ? Neon.black : Color.white)
-            .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color.white.opacity(0.08)), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(on ? tint : Color.white.opacity(0.12), lineWidth: 1))
+            .background(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color.white.opacity(0.09)), in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? tint : Color.white.opacity(0.14), lineWidth: 1))
         }
         .buttonStyle(PressStyle())
         .animation(.snappy(duration: 0.18), value: on)
@@ -881,26 +854,22 @@ private struct LineupPlayer: Identifiable {
     var id: String { name }
 }
 
-private struct LineupBoard: View {
+private struct PlayersBoard: View {
     let sport: Sport
     let away: TeamInfo?
     let home: TeamInfo?
     let awayShort: String
     let homeShort: String
     let groups: [String: [KalshiMarket]]      // stat label -> markets
-    let order: [String]
+    let stat: String
     let onPick: (KalshiMarket) -> Void
+    let onOpen: (String) -> Void
     @ObservedObject private var parlay = ParlayStore.shared
-    @State private var stat = ""
     @State private var awayRoster: [RosterPlayer] = []
     @State private var homeRoster: [RosterPlayer] = []
     @State private var loaded = false
-    @State private var detail: LineupPlayer?
-    @State private var showBench = false
+    @State private var side = 0
 
-    private var activeStat: String { groups[stat] != nil ? stat : (order.first ?? "") }
-
-    /// Players grouped by name for a stat.
     private func players(_ label: String) -> [String: [KalshiMarket]] {
         var d: [String: [KalshiMarket]] = [:]
         for m in groups[label] ?? [] { d[playerOf(m), default: []].append(m) }
@@ -909,10 +878,10 @@ private struct LineupBoard: View {
 
     private func norm(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0 == " " } }
 
-    /// Starters = the five players with the biggest scoring lines on each roster, ordered by position.
+    /// Starters = the five players with the biggest scoring lines on a roster, ordered by position; the rest are bench.
     private func split(_ roster: [RosterPlayer]) -> (starters: [LineupPlayer], bench: [LineupPlayer]) {
-        let current = players(activeStat)
-        let rankSource = players(order.contains("Points") ? "Points" : (order.first ?? ""))
+        let current = players(stat)
+        let rankSource = players(groups["Points"] != nil ? "Points" : (groups.keys.sorted().first ?? ""))
         var found: [(RosterPlayer, [KalshiMarket])] = []
         for r in roster {
             if let ms = current[current.keys.first { norm($0) == norm(r.name) } ?? ""] { found.append((r, ms)) }
@@ -928,185 +897,112 @@ private struct LineupBoard: View {
                 bench.map { LineupPlayer(name: $0.0.name, pos: $0.0.pos, markets: $0.1) })
     }
 
+    /// Three lines around where Kalshi has the player for today (closest to a coin flip), low to high.
+    private func three(_ ms: [KalshiMarket]) -> [KalshiMarket] {
+        Array(ms.sorted { abs($0.yesProb - 0.5) < abs($1.yesProb - 0.5) }.prefix(3))
+            .sorted { (firstNumber(afterColon($0)) ?? 0) < (firstNumber(afterColon($1)) ?? 0) }
+    }
+
     var body: some View {
         let a = split(awayRoster), h = split(homeRoster)
-        VStack(spacing: 12) {
-            statPicker
+        let cur = side == 0 ? a : h
+        let matched = !(a.starters.isEmpty && h.starters.isEmpty)
+        VStack(spacing: 8) {
+            teamSwitch
             if !loaded {
-                SkeletonCard(height: 420)
-            } else if a.starters.isEmpty && h.starters.isEmpty {
-                Text("Couldn't match Kalshi's players to the rosters yet. Use the stat tabs for this game.")
-                    .font(NF.body(14)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center)
-                    .frame(maxWidth: .infinity).neonCard(padding: 18)
+                ProgressView().tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 6) {
-                        teamHead(away, awayShort, tint: Color.white)
-                        Color.clear.frame(width: 34)
-                        teamHead(home, homeShort, tint: Color(white: 0.62))
-                    }
-                    .padding(.horizontal, 4)
-                    ForEach(0..<max(a.starters.count, h.starters.count), id: \.self) { i in
-                        ZStack {
-                            HStack(spacing: 6) {
-                                cell(i < a.starters.count ? a.starters[i] : nil, tint: Color.white, leading: true)
-                                Color.clear.frame(width: 34)
-                                cell(i < h.starters.count ? h.starters[i] : nil, tint: Color(white: 0.62), leading: false)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if matched {
+                            ForEach(Array(cur.starters.enumerated()), id: \.element.id) { i, p in
+                                row(p, number: i + 1)
                             }
-                            VStack(spacing: 0) {
-                                Text("\(i + 1)").font(NF.title(18, .black)).foregroundStyle(Neon.black)
+                            if !cur.bench.isEmpty {
+                                Text("BENCH").font(NF.label(11, .heavy)).tracking(1.6).foregroundStyle(Neon.textDim)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 14).padding(.bottom, 2)
+                                ForEach(cur.bench) { p in row(p, number: nil) }
                             }
-                            .frame(width: 30, height: 30)
-                            .background(Color.white, in: Circle())
-                            
+                        } else {
+                            // rosters did not match Kalshi's names: still list every player with a line
+                            let all = players(stat).map { LineupPlayer(name: $0.key, pos: "", markets: $0.value) }
+                                .sorted { (projection($0.markets) ?? 0) > (projection($1.markets) ?? 0) }
+                            ForEach(all) { p in row(p, number: nil) }
                         }
                     }
                 }
-                bench(a.bench, h.bench)
+                .scrollIndicators(.hidden)
             }
-            Text("Starters are projected from Kalshi's biggest scoring lines and roster positions. Tap a player for their last 5 games.")
-                .font(NF.label(10.5, .medium)).foregroundStyle(Neon.textFaint).multilineTextAlignment(.center).padding(.horizontal, 20)
         }
         .task(id: "\(away?.teamId ?? "")-\(home?.teamId ?? "")") {
             var x: [RosterPlayer] = [], y: [RosterPlayer] = []
             if let a = away { x = await RosterCache.shared.roster(sport, a.teamId) }
             if let h = home { y = await RosterCache.shared.roster(sport, h.teamId) }
             awayRoster = x; homeRoster = y
-            withAnimation(.smooth(duration: 0.3)) { loaded = true }
-        }
-        .sheet(item: $detail) { p in
-            ZStack {
-                NeonBackground(sport: sport)
-                ScrollView {
-                    VStack(spacing: 12) {
-                        PropPlayerCard(name: p.name, sport: sport, category: activeStat, markets: p.markets, onPick: onPick)
-                    }
-                    .padding(16).padding(.top, 10)
-                }
-            }
-            .preferredColorScheme(.dark)
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            withAnimation(.snappy(duration: 0.2)) { loaded = true }
         }
     }
 
-    private var statPicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(order, id: \.self) { l in
-                    let on = activeStat == l
-                    Button { Haptic.tap(); Sfx.play(.app); withAnimation(.smooth(duration: 0.25)) { stat = l } } label: {
-                        Text(l.uppercased()).font(NF.title(14, .heavy)).tracking(0.8)
-                            .padding(.horizontal, 11).padding(.vertical, 5)
-                            .foregroundStyle(on ? Neon.black : Color.white.opacity(0.8))
-                            .background(on ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
-                    }
-                    .buttonStyle(PressStyle())
-                }
-            }
-        }
-    }
-
-    private func teamHead(_ t: TeamInfo?, _ short: String, tint: Color) -> some View {
-        HStack(spacing: 6) {
-            LogoView(url: t?.logo, fallback: short, size: 26, sport: t != nil ? sport : nil, teamId: t?.teamId)
-            Text(short).font(NF.title(20, .black)).tracking(0.6).foregroundStyle(tint)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func best(_ ms: [KalshiMarket]) -> [KalshiMarket] {
-        let real = ms.filter(isRealistic)
-        return Array((real.isEmpty ? ms : real).sorted { abs($0.yesProb - 0.55) < abs($1.yesProb - 0.55) }.prefix(2))
-            .sorted { (firstNumber(afterColon($0)) ?? 0) < (firstNumber(afterColon($1)) ?? 0) }
-    }
-
-    @ViewBuilder private func cell(_ p: LineupPlayer?, tint: Color, leading: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        if let p {
-            let parts = p.name.split(separator: " ")
-            let first = parts.first.map { String($0.prefix(1)) + "." } ?? ""
-            let last = parts.dropFirst().joined(separator: " ")
-            VStack(alignment: .leading, spacing: 7) {
-                Button { Haptic.tap(); detail = p } label: {
-                    HStack(spacing: 8) {
-                        PlayerAvatar(name: p.name, sport: sport, size: 42).overlay(Circle().strokeBorder(tint.opacity(0.8), lineWidth: 1.5))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(last.isEmpty ? p.name : "\(first) \(last)").font(NF.title(15, .heavy)).lineLimit(1).minimumScaleFactor(0.65)
-                            Text(p.pos.isEmpty ? " " : p.pos.uppercased()).font(NF.label(9.5, .heavy)).tracking(1).foregroundStyle(Neon.textFaint)
-                            if let pr = projection(p.markets) {
-                                Text(String(format: "%.1f", pr)).font(NF.title(22, .black)).foregroundStyle(tint).padding(.top, -2)
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                }
-                .buttonStyle(.plain)
-                HStack(spacing: 5) {
-                    ForEach(best(p.markets)) { m in
-                        PickPill(top: (firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? afterColon(m)), cents: Int((m.cost(yes: true) * 100).rounded()),
-                                 on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 52) { onPick(m) }
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(9)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(LinearGradient(colors: [tint.opacity(0.16), tint.opacity(0.04)], startPoint: leading ? .leading : .trailing, endPoint: leading ? .trailing : .leading)))
-            .overlay(shape.strokeBorder(tint.opacity(0.22)))
-        } else {
-            Color.clear.frame(maxWidth: .infinity)
-        }
-    }
-
-    @ViewBuilder private func bench(_ a: [LineupPlayer], _ h: [LineupPlayer]) -> some View {
-        if !a.isEmpty || !h.isEmpty {
-            VStack(spacing: 8) {
-                Button { Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { showBench.toggle() } } label: {
-                    HStack {
-                        Text("BENCH").font(NF.title(17, .heavy)).tracking(1.4)
-                        Text("\(a.count + h.count) players").font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint)
-                        Spacer()
-                        Image(systemName: "chevron.down").font(.system(size: 12, weight: .heavy)).rotationEffect(.degrees(showBench ? 180 : 0))
-                    }
-                    .foregroundStyle(Neon.textDim)
-                }
-                .buttonStyle(.plain)
-                if showBench {
-                    HStack(alignment: .top, spacing: 8) {
-                        benchColumn(a, tint: Color.white)
-                        benchColumn(h, tint: Color(white: 0.62))
-                    }
-                    .transition(.opacity.combined(with: .offset(y: -6)))
-                }
-            }
-            .neonCard(padding: 12)
-        }
-    }
-
-    private func benchColumn(_ list: [LineupPlayer], tint: Color) -> some View {
-        VStack(spacing: 6) {
-            ForEach(list) { p in
-                Button { Haptic.tap(); detail = p } label: {
+    private var teamSwitch: some View {
+        HStack(spacing: 8) {
+            ForEach([(0, away, awayShort), (1, home, homeShort)], id: \.0) { item in
+                let on = side == item.0
+                Button { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { side = item.0 } } label: {
                     HStack(spacing: 6) {
-                        PlayerAvatar(name: p.name, sport: sport, size: 28)
-                        VStack(alignment: .leading, spacing: -1) {
-                            Text(p.name.split(separator: " ").last.map(String.init) ?? p.name).font(NF.body(13, .bold)).lineLimit(1)
-                            Text(projection(p.markets).map { "PROJ " + String(format: "%.1f", $0) } ?? p.pos)
-                                .font(NF.label(9.5, .heavy)).foregroundStyle(tint)
-                        }
-                        Spacer(minLength: 0)
-                        if let m = best(p.markets).first {
-                            PickPill(top: (firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? ""), cents: Int((m.cost(yes: true) * 100).rounded()),
-                                     on: parlay.has(m.ticker, yes: true), tint: Neon.win, width: 40) { onPick(m) }
-                        }
+                        LogoView(url: item.1?.logo, fallback: item.2, size: 24, sport: item.1 != nil ? sport : nil, teamId: item.1?.teamId)
+                        Text(item.2).font(NF.title(18, .black)).tracking(0.6)
                     }
-                    .padding(6)
-                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .frame(maxWidth: .infinity).frame(height: 38)
+                    .foregroundStyle(on ? Color.white : Color.white.opacity(0.5))
+                    .background(Color.white.opacity(on ? 0.14 : 0.04), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0.5 : 0.08)))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: .infinity)
+    }
+
+    private func row(_ p: LineupPlayer, number: Int?) -> some View {
+        let last = p.name.split(separator: " ").dropFirst().joined(separator: " ")
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button { Haptic.tap(); onOpen(p.name) } label: {
+                    HStack(spacing: 8) {
+                        PlayerAvatar(name: p.name, sport: sport, size: 38)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(last.isEmpty ? p.name : last).font(NF.title(17, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+                            Text([p.pos.uppercased(), projection(p.markets).map { String(format: "%.1f", $0) }].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(NF.label(10.5, .heavy)).tracking(0.5).foregroundStyle(Neon.textDim).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 5) {
+                    ForEach(three(p.markets)) { m in capsule(m) }
+                }
+            }
+            .frame(height: 58)
+            .reportFrame("row-\(p.name)")
+            Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1)
+        }
+    }
+
+    private func capsule(_ m: KalshiMarket) -> some View {
+        let on = parlay.has(m.ticker, yes: true)
+        let line = firstNumber(afterColon(m)).map { fmt($0) + "+" } ?? afterColon(m)
+        return Button { onPick(m) } label: {
+            VStack(spacing: -1) {
+                Text(line).font(NF.title(16, .heavy))
+                Text("\(Int((m.cost(yes: true) * 100).rounded()))¢").font(NF.label(10.5, .heavy)).opacity(on ? 0.7 : 0.6)
+            }
+            .frame(width: 54, height: 42)
+            .foregroundStyle(on ? Neon.black : Color.white)
+            .background(on ? AnyShapeStyle(Neon.win) : AnyShapeStyle(Color.white.opacity(0.09)), in: Capsule())
+            .overlay(Capsule().strokeBorder(on ? Neon.win : Color.white.opacity(0.14)))
+        }
+        .buttonStyle(PressStyle())
+        .animation(.snappy(duration: 0.18), value: on)
     }
 }
