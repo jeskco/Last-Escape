@@ -53,7 +53,7 @@ struct ScoresView: View {
                     VStack(spacing: 18) {
                         header
                         SportPicker(selection: Binding(get: { store.sport }, set: { _ in })) { s in
-                            Sfx.play(.tick); Haptic.tap(); filter = .all; store.select(s)
+                            Sfx.play(.app); Haptic.tap(); filter = .all; store.select(s)
                         }
                         if !featured.isEmpty { featuredSection }
                         DateStrip()
@@ -68,7 +68,7 @@ struct ScoresView: View {
                     }
                     .containerRelativeFrame(.horizontal)
                     .padding(.vertical, 10)
-                    .padding(.bottom, 90)
+                    .padding(.bottom, 30)
                 }
                 .refreshable { await store.load() }
             }
@@ -100,18 +100,24 @@ struct ScoresView: View {
         VStack(spacing: 10) {
             SectionTitle(text: liveCount > 0 ? "Featured · live" : "Featured", trailing: "\(featured.count) games")
                 .padding(.horizontal, 16)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(featured) { m in
-                        NavigationLink(value: m) { FeaturedCard(match: m) }
-                            .buttonStyle(PressStyle())
-                            .containerRelativeFrame(.horizontal) { width, _ in featured.count > 1 ? width - 44 : width - 32 }
+            if featured.count == 1, let m = featured.first {
+                NavigationLink(value: m) { FeaturedCard(match: m) }
+                    .buttonStyle(PressStyle())
+                    .padding(.horizontal, 16)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(featured) { m in
+                            NavigationLink(value: m) { FeaturedCard(match: m) }
+                                .buttonStyle(PressStyle())
+                                .padding(.horizontal, 16)
+                                .containerRelativeFrame(.horizontal)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .scrollTargetBehavior(.paging)
             }
-            .contentMargins(.horizontal, 16, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
         }
     }
 
@@ -254,6 +260,7 @@ struct FeaturedCard: View {
             }
             if let meta { Text(meta).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint).lineLimit(1) }
         }
+        .frame(maxWidth: .infinity)
         .padding(16)
         .background(
             ZStack {
@@ -271,7 +278,6 @@ struct FeaturedCard: View {
         .overlay(shape.strokeBorder(match.state == .live ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.14)),
                                     lineWidth: match.state == .live ? 1.6 : 1))
         .shadow(color: match.state == .live ? Neon.magenta.opacity(glow ? 0.42 : 0.18) : Color.black.opacity(0.4), radius: 14, y: 6)
-        .frame(maxWidth: .infinity)
         .onAppear {
             if match.state == .live { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true } }
         }

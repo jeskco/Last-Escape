@@ -2,16 +2,79 @@ import SwiftUI
 
 struct RootView: View {
     @State private var tab = 0
+    @State private var visited: Set<Int> = [0]
+    private let items: [(String, String)] = [
+        ("Scores", "bolt.fill"), ("Favorites", "star.fill"), ("Standings", "list.number"),
+        ("News", "newspaper.fill"), ("Parlay", "ticket.fill"), ("Search", "magnifyingglass")
+    ]
 
     var body: some View {
-        TabView(selection: $tab) {
-            ScoresView().tabItem { Label("Scores", systemImage: "bolt.fill") }.tag(0)
-            FavoritesView().tabItem { Label("Favorites", systemImage: "star.fill") }.tag(1)
-            StandingsView().tabItem { Label("Standings", systemImage: "list.number") }.tag(2)
-            NewsView().tabItem { Label("News", systemImage: "newspaper.fill") }.tag(3)
-            SearchView().tabItem { Label("Search", systemImage: "magnifyingglass") }.tag(4)
+        ZStack {
+            Neon.black.ignoresSafeArea()
+            ForEach(0..<items.count, id: \.self) { i in
+                if visited.contains(i) {
+                    page(i)
+                        .opacity(tab == i ? 1 : 0)
+                        .allowsHitTesting(tab == i)
+                        .accessibilityHidden(tab != i)
+                }
+            }
         }
-        .onChange(of: tab) { _, _ in Sfx.play(.tick); Haptic.tap() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            FloatingTabBar(tab: tab, items: items) { i in
+                visited.insert(i)
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.82)) { tab = i }
+            }
+        }
+    }
+
+    @ViewBuilder private func page(_ i: Int) -> some View {
+        switch i {
+        case 0: ScoresView()
+        case 1: FavoritesView()
+        case 2: StandingsView()
+        case 3: NewsView()
+        case 4: ParlayView(active: tab == 4)
+        default: SearchView()
+        }
+    }
+}
+
+struct FloatingTabBar: View {
+    let tab: Int
+    let items: [(String, String)]
+    var onSelect: (Int) -> Void
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<items.count, id: \.self) { i in
+                let on = tab == i
+                Button {
+                    if tab != i { Sfx.play(.app); Haptic.tap(); onSelect(i) }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: items[i].1).font(.system(size: 17, weight: .bold))
+                            .symbolEffect(.bounce, value: on)
+                        Text(items[i].0.uppercased()).font(NF.label(9.5, .heavy)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.55))
+                    .frame(maxWidth: .infinity).padding(.vertical, 8)
+                    .background {
+                        if on {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.10))
+                                .matchedGeometryEffect(id: "tabPill", in: ns)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(Neon.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+        .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
+        .padding(.horizontal, 12).padding(.bottom, 4)
     }
 }
 

@@ -76,7 +76,7 @@ struct FavoritesView: View {
                             }
                         }
                     }
-                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
                 .refreshable { await reload() }
             }
@@ -154,7 +154,7 @@ struct StandingsView: View {
                 ScrollView {
                     VStack(spacing: 18) {
                         ScreenHeader(title: "Standings", subtitle: sport.fullName)
-                        SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
+                        SportPicker(selection: $sport) { _ in Sfx.play(.app); Haptic.tap(); Task { await load() } }
                         if loading { SkeletonList(count: 3, height: 220) }
                         else if groups.isEmpty {
                             Text(failed ? "Couldn't load standings." : "No standings available.")
@@ -162,7 +162,7 @@ struct StandingsView: View {
                         }
                         ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in groupCard(g, index: i) }
                     }
-                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
                 .refreshable { await load() }
             }
@@ -181,8 +181,10 @@ struct StandingsView: View {
                 .padding(.bottom, 4)
             HStack(spacing: 8) {
                 Text("#").frame(width: 24, alignment: .center)
-                Text(sport.isTennis ? "PLAYER" : "TEAM").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 34)
-                ForEach(g.columns, id: \.self) { Text($0).frame(width: colW, alignment: .trailing) }
+                Color.clear.frame(width: 26, height: 1)
+                Text(sport.isTennis ? "PLAYER" : "TEAM").lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(g.columns, id: \.self) { Text($0).lineLimit(1).fixedSize().frame(width: colW, alignment: .trailing) }
             }
             .font(NF.label(11, .heavy)).tracking(0.8).foregroundStyle(Neon.cyan)
             .padding(.horizontal, 8).padding(.bottom, 2)
@@ -273,7 +275,7 @@ struct NewsView: View {
                 ScrollView {
                     VStack(spacing: 16) {
                         ScreenHeader(title: "News", subtitle: "Top stories · \(sport.title)")
-                        SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
+                        SportPicker(selection: $sport) { _ in Sfx.play(.app); Haptic.tap(); Task { await load() } }
                         if loading { SkeletonCard(height: 250).padding(.horizontal, 16); SkeletonList(count: 3, height: 98) }
                         else if articles.isEmpty { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
                         if let first = articles.first {
@@ -284,7 +286,7 @@ struct NewsView: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
                 .refreshable { await load() }
             }
@@ -411,7 +413,7 @@ struct SearchView: View {
                         sportChips
                         if mode == 0 { teamsGrid } else { playersList }
                     }
-                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
                 .scrollDismissesKeyboard(.immediately)
             }

@@ -79,7 +79,7 @@ struct MatchDetailView: View {
     private func load() async {
         if let fresh = try? await ESPNService.shared.refreshed(match) {
             let key = "\(fresh.away.score)-\(fresh.home.score)-\(fresh.state.rawValue)"
-            if !lastKey.isEmpty, key != lastKey, fresh.state == .live { Sfx.play(.score); Haptic.success() }
+            if !lastKey.isEmpty, key != lastKey, fresh.state == .live { Sfx.score(fresh.sport); Haptic.success() }
             lastKey = key
             withAnimation(.snappy) { live = fresh }
         }

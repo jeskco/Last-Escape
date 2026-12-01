@@ -5,6 +5,7 @@ struct SettingsView: View {
     @AppStorage("bgVideo") private var bgVideo = true
     @AppStorage("bgTheme") private var bgTheme = "aurora"
     @AppStorage("sfx") private var sfx = true
+    @AppStorage("uiSounds") private var uiSounds = true
     @AppStorage("haptics") private var haptics = true
     @AppStorage("showOdds") private var showOdds = true
 
@@ -17,7 +18,9 @@ struct SettingsView: View {
                         VStack(spacing: 0) {
                             toggle("Animated background", "play.rectangle.fill", $bgVideo)
                             divider
-                            toggle("Sound effects", "speaker.wave.2.fill", $sfx)
+                            toggle("Game sounds (scores, start, final)", "speaker.wave.2.fill", $sfx)
+                            divider
+                            toggle("App sounds (taps & browsing)", "hand.point.up.left.fill", $uiSounds)
                             divider
                             toggle("Haptics", "hand.tap.fill", $haptics)
                             divider
@@ -34,13 +37,15 @@ struct SettingsView: View {
                         }
                         .neonCard()
 
+                        AIKeyCard()
+
                         VStack(alignment: .leading, spacing: 12) {
                             SectionTitle(text: "Sound check")
                             ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 8) {
-                                    ForEach([SfxName.horn, .score, .whistle, .start, .buzzer, .crowd], id: \.rawValue) { n in
-                                        Button { Sfx.play(n) } label: {
-                                            Label(n.rawValue.capitalized, systemImage: "play.fill")
+                                    ForEach([SfxName.swish, .start, .buzzer, .horn, .crowd, .app], id: \.rawValue) { n in
+                                        Button { Sfx.preview(n) } label: {
+                                            Label(n.label, systemImage: "play.fill")
                                                 .font(NF.label(13, .heavy))
                                                 .padding(.horizontal, 12).padding(.vertical, 8)
                                                 .background(Neon.cyan.opacity(0.16), in: Capsule())

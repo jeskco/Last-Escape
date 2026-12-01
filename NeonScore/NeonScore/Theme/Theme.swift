@@ -172,7 +172,23 @@ struct AmbientVideoView: UIViewRepresentable {
     func updateUIView(_ uiView: PlayerHostView, context: Context) {}
 }
 
-enum SfxName: String { case horn, score, whistle, start, crowd, tick, star, whoosh, buzzer }
+enum SfxName: String {
+    case app, swish, start, buzzer, horn, crowd, star, whoosh
+    var label: String {
+        switch self {
+        case .app: return "App tap"
+        case .swish: return "Swish"
+        case .start: return "Whistle"
+        case .buzzer: return "Buzzer"
+        case .horn: return "Horn"
+        case .crowd: return "Crowd"
+        case .star: return "Favorite"
+        case .whoosh: return "Whoosh"
+        }
+    }
+    /// Interface sounds (taps, browsing) have their own switch.
+    var isInterface: Bool { self == .app || self == .whoosh || self == .star }
+}
 
 final class Sfx {
     static let shared = Sfx()
@@ -184,9 +200,22 @@ final class Sfx {
     }
 
     static func play(_ name: SfxName) {
-        let enabled = UserDefaults.standard.object(forKey: "sfx") as? Bool ?? true
+        let key = name.isInterface ? "uiSounds" : "sfx"
+        let enabled = UserDefaults.standard.object(forKey: key) as? Bool ?? true
         guard enabled else { return }
         shared.fire(name)
+    }
+
+    /// Plays regardless of the settings switches (used by "Sound check").
+    static func preview(_ name: SfxName) { shared.fire(name) }
+
+    /// Sound for a scoring play: net swish for basketball, horn for hockey, crowd for everything else.
+    static func score(_ sport: Sport) {
+        switch sport {
+        case .nba: play(.swish)
+        case .nhl: play(.horn)
+        default: play(.crowd)
+        }
     }
 
     private func fire(_ name: SfxName) {
@@ -197,7 +226,7 @@ final class Sfx {
         }
         guard let p = players[key] else { return }
         switch name {
-        case .tick, .whoosh: p.volume = 0.55
+        case .app, .whoosh: p.volume = 0.6
         case .star: p.volume = 0.7
         default: p.volume = 0.9
         }

@@ -60,7 +60,7 @@ final class AppStore: ObservableObject {
             favoriteMatchSnapshots[key] = fresh
             if old.state != .live && fresh.state == .live { Sfx.play(.start) }
             else if old.state != .finished && fresh.state == .finished { Sfx.play(.buzzer) }
-            else if old.home.score != fresh.home.score || old.away.score != fresh.away.score { Sfx.play(.score); Haptic.success() }
+            else if old.home.score != fresh.home.score || old.away.score != fresh.away.score { Sfx.score(fresh.sport); Haptic.success() }
             await LiveActivityManager.shared.update(fresh)
             Notifier.notifyChange(old: old, new: fresh)
         }
