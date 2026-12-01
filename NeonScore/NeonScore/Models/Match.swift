@@ -212,6 +212,37 @@ struct Article: Identifiable, Hashable {
     var image: URL?
     var link: URL?
     var published: Date?
+    var type: String? = nil
+    var videoURL: URL? = nil
+    var apiURL: URL? = nil
+    var isVideo: Bool { videoURL != nil || (type ?? "").lowercased().contains("media") }
+}
+
+enum ArticleBlock: Identifiable, Hashable {
+    case text(Int, String)
+    case heading(Int, String)
+    case quote(Int, String)
+    case image(Int, URL, String?)
+
+    var id: Int {
+        switch self {
+        case .text(let i, _), .heading(let i, _), .quote(let i, _), .image(let i, _, _): return i
+        }
+    }
+}
+
+struct ArticleVideo: Identifiable, Hashable {
+    var id: URL { url }
+    var url: URL
+    var title: String?
+    var poster: URL?
+}
+
+struct ArticleContent {
+    var byline: String?
+    var blocks: [ArticleBlock] = []
+    var videos: [ArticleVideo] = []
+    var hasText: Bool { blocks.contains { if case .text = $0 { return true } else { return false } } }
 }
 
 struct TeamInfo: Identifiable, Hashable {

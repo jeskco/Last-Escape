@@ -236,69 +236,69 @@ struct NewsView: View {
                         if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
                         else if articles.isEmpty { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
                         if let first = articles.first {
-                            linked(first) { hero(first) }
+                            NavigationLink(value: first) { hero(first) }.buttonStyle(PressStyle())
                         }
                         ForEach(articles.dropFirst()) { a in
-                            linked(a) { compact(a) }
+                            NavigationLink(value: a) { compact(a) }.buttonStyle(PressStyle())
                         }
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 10).padding(.bottom, 24)
                 }
                 .refreshable { await load() }
             }
             .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: Article.self) { ArticleView(article: $0) }
             .task { await load() }
         }
     }
 
-    @ViewBuilder private func linked<V: View>(_ a: Article, @ViewBuilder _ label: () -> V) -> some View {
-        if let link = a.link {
-            Link(destination: link) { label() }.buttonStyle(PressStyle())
-        } else { label() }
+    private func playBadge(_ size: CGFloat) -> some View {
+        Image(systemName: "play.fill").font(.system(size: size * 0.4, weight: .bold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(Neon.magenta.opacity(0.9), in: Circle())
+            .shadow(color: Neon.magenta.opacity(0.6), radius: 8)
     }
 
+    // Width is fixed by the clear base view, so wide photos can never push the layout off screen.
     private func hero(_ a: Article) -> some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        return ZStack(alignment: .bottomLeading) {
-            if let img = a.image {
-                AsyncImage(url: img) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { Neon.surfaceHigh }
+        return Color.clear
+            .frame(height: 250)
+            .overlay { RemoteImage(url: a.image) }
+            .overlay {
+                LinearGradient(colors: [.clear, Color.black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(a.isVideo ? "WATCH" : "TOP STORY").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.black)
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(Neon.cyan, in: Capsule())
+                    Text(a.headline).font(NF.display(26, .heavy)).multilineTextAlignment(.leading)
+                        .lineLimit(3).minimumScaleFactor(0.8)
+                    if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
                 }
-                .frame(height: 260).frame(maxWidth: .infinity).clipped()
-            } else {
-                Neon.surfaceHigh.frame(height: 260)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
             }
-            LinearGradient(colors: [.clear, Color.black.opacity(0.88)], startPoint: .center, endPoint: .bottom)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("TOP STORY").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.black)
-                    .padding(.horizontal, 8).padding(.vertical, 3).background(Neon.cyan, in: Capsule())
-                Text(a.headline).font(NF.display(28, .heavy)).multilineTextAlignment(.leading).lineLimit(3)
-                if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
-            }
-            .padding(16)
-        }
-        .frame(height: 260)
-        .clipShape(shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
-        .shadow(color: Color.black.opacity(0.45), radius: 14, y: 6)
-        .padding(.horizontal, 16)
+            .overlay(alignment: .topTrailing) { if a.isVideo { playBadge(44).padding(14) } }
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
+            .shadow(color: Color.black.opacity(0.45), radius: 14, y: 6)
+            .padding(.horizontal, 16)
     }
 
     private func compact(_ a: Article) -> some View {
         HStack(spacing: 12) {
-            if let img = a.image {
-                AsyncImage(url: img) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { Neon.surfaceHigh }
-                }
-                .frame(width: 104, height: 78).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
+            Color.clear.frame(width: 104, height: 78)
+                .overlay { RemoteImage(url: a.image) }
+                .overlay { if a.isVideo { playBadge(30) } }
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
                 Text(a.headline).font(NF.body(15, .bold)).multilineTextAlignment(.leading).lineLimit(3)
                 if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
         .neonCard(padding: 10)
         .padding(.horizontal, 16)
     }

@@ -267,8 +267,77 @@ struct ESPNService {
                            summary: a["description"].string ?? "",
                            image: a["images"][0]["url"].url,
                            link: a["links"]["web"]["href"].url,
-                           published: MatchParser.parseDate(a["published"].string))
+                           published: MatchParser.parseDate(a["published"].string),
+                           type: a["type"].string,
+                           videoURL: Self.videoURL(in: a["video"][0]) ?? Self.videoURL(in: a),
+                           apiURL: a["links"]["api"]["news"]["href"].url)
         }
+    }
+
+    /// Finds a playable stream (mp4 / m3u8) inside an ESPN video or article object.
+    static func videoURL(in v: JSON) -> URL? {
+        let candidates: [JSON] = [
+            v["links"]["source"]["HD"]["href"], v["links"]["source"]["full"]["href"],
+            v["links"]["source"]["href"], v["links"]["mobile"]["source"]["href"],
+            v["links"]["mobile"]["href"], v["links"]["hls"]["href"], v["source"]["href"]
+        ]
+        for c in candidates {
+            if let u = c.url, u.absoluteString.contains(".mp4") || u.absoluteString.contains(".m3u8") { return u }
+        }
+        return nil
+    }
+
+    /// Full story text, photos and video for the in-app reader.
+    func articleContent(_ article: Article) async throws -> ArticleContent {
+        let urlString = article.apiURL?.absoluteString ?? "https://content.core.api.espn.com/v1/sports/news/\(article.id)"
+        let json = try await fetch(urlString)
+        var item = json["headlines"][0]
+        if !item.exists { item = json["articles"][0] }
+        if !item.exists { item = json }
+
+        var content = ArticleContent()
+        content.byline = item["byline"].string
+
+        var videos: [ArticleVideo] = []
+        for v in item["video"].array {
+            if let u = Self.videoURL(in: v) {
+                videos.append(ArticleVideo(url: u, title: v["headline"].string ?? v["title"].string, poster: v["thumbnail"].url))
+            }
+        }
+        if let u = article.videoURL, !videos.contains(where: { $0.url == u }) {
+            videos.insert(ArticleVideo(url: u, title: article.headline, poster: article.image), at: 0)
+        }
+        content.videos = videos
+
+        var blocks = HTMLText.blocks(from: item["story"].string ?? "")
+        // Weave the article's extra photos between paragraphs.
+        let photos: [(URL, String?)] = item["images"].array.dropFirst().compactMap { i in
+            guard let u = i["url"].url else { return nil }
+            return (u, i["caption"].string)
+        }
+        var out: [ArticleBlock] = []
+        var photoIndex = 0
+        var paragraphs = 0
+        for b in blocks {
+            out.append(b)
+            if case .text = b {
+                paragraphs += 1
+                if paragraphs % 4 == 0, photoIndex < photos.count {
+                    out.append(.image(1000 + photoIndex, photos[photoIndex].0, photos[photoIndex].1))
+                    photoIndex += 1
+                }
+            }
+        }
+        blocks = out.enumerated().map { idx, b in
+            switch b {
+            case .text(_, let t): return .text(idx, t)
+            case .heading(_, let t): return .heading(idx, t)
+            case .quote(_, let t): return .quote(idx, t)
+            case .image(_, let u, let c): return .image(idx, u, c)
+            }
+        }
+        content.blocks = blocks
+        return content
     }
 
     func teams(_ sport: Sport) async throws -> [TeamInfo] {
