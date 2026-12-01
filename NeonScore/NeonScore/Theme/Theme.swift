@@ -6,19 +6,19 @@ import UIKit
 // MARK: - Palette
 
 enum Neon {
-    static let cyan = Color(red: 0.12, green: 0.88, blue: 0.98)
-    static let magenta = Color(red: 0.66, green: 0.80, blue: 0.88)   // soft ice (secondary accent)
-    static let violet = Color(red: 0.0, green: 0.62, blue: 0.80)
+    static let cyan = Color(red: 0.0, green: 0.90, blue: 1.0)
+    static let magenta = Color(red: 1.0, green: 0.17, blue: 0.84)
+    static let violet = Color(red: 0.47, green: 0.35, blue: 1.0)
     static let gold = Color(red: 1.0, green: 0.78, blue: 0.29)
     static let win = Color(red: 0.22, green: 0.95, blue: 0.63)
     static let loss = Color(red: 1.0, green: 0.33, blue: 0.42)
-    static let black = Color(red: 0.055, green: 0.060, blue: 0.068)
-    static let surface = Color(red: 0.100, green: 0.106, blue: 0.118)
-    static let surfaceHigh = Color(red: 0.150, green: 0.158, blue: 0.172)
+    static let black = Color(red: 0.02, green: 0.02, blue: 0.04)
+    static let surface = Color(red: 0.07, green: 0.07, blue: 0.11)
+    static let surfaceHigh = Color(red: 0.11, green: 0.11, blue: 0.17)
     static let textDim = Color.white.opacity(0.62)
     static let textFaint = Color.white.opacity(0.38)
-    static let gradient = LinearGradient(colors: [cyan, Color(red: 0.0, green: 0.66, blue: 0.88)], startPoint: .leading, endPoint: .trailing)
-    static let gradientDiag = LinearGradient(colors: [cyan, violet], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static let gradient = LinearGradient(colors: [cyan, magenta], startPoint: .leading, endPoint: .trailing)
+    static let gradientDiag = LinearGradient(colors: [cyan, violet, magenta], startPoint: .topLeading, endPoint: .bottomTrailing)
 }
 
 // MARK: - Fonts (Barlow family bundled in the app)
@@ -272,20 +272,20 @@ struct NeonBackground: View {
         ZStack {
             Neon.black
             if bgVideo && tabActive {
-                AmbientVideoView().saturation(0.2).opacity(0.22)
+                AmbientVideoView().opacity(0.62)
             } else if let img = Art.image("bg_home") {
                 GeometryReader { g in
                     Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped().saturation(0.2).opacity(0.22)
+                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.5)
                 }
             }
             if let sport, let img = Art.backdrop(sport) {
                 GeometryReader { g in
                     Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped().saturation(0.2).opacity(0.10)
+                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.16)
                 }
             }
-            LinearGradient(colors: [Neon.black.opacity(0.55), Neon.black.opacity(0.30), Neon.black.opacity(0.85)],
+            LinearGradient(colors: [Neon.black.opacity(0.62), Neon.black.opacity(0.18), Neon.black.opacity(0.78)],
                            startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()

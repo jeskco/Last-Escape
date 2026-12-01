@@ -9,6 +9,7 @@ struct ScoresView: View {
     @EnvironmentObject var store: AppStore
     @State private var filter: ScoreFilter = .all
     @State private var showSettings = false
+    @State private var showCalendar = false
 
     private func matches(for f: ScoreFilter) -> [Match] {
         switch f {
@@ -41,8 +42,8 @@ struct ScoresView: View {
     }
 
     private var subtitle: String {
-        let day = Date().formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
-        return liveCount > 0 ? "\(day)  ·  \(liveCount) live now" : day
+        let day = store.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        return day
     }
 
     var body: some View {
@@ -50,17 +51,15 @@ struct ScoresView: View {
             ZStack {
                 NeonBackground(sport: store.sport)
                 ScrollView {
-                    VStack(spacing: 12) {
+                    VStack(spacing: 16) {
                         header
                         SportPicker(selection: Binding(get: { store.sport }, set: { _ in })) { s in
                             Sfx.play(.app); Haptic.tap(); filter = .all; store.select(s)
                         }
+                        controls
                         if !featured.isEmpty {
-                            featuredSection.transition(.opacity.combined(with: .offset(y: -8)))
+                            featuredSection.transition(.opacity)
                         }
-                        DateStrip()
-                        FilterBar(selection: $filter, count: { matches(for: $0).count })
-
                         if store.usingDemo {
                             Label("Can't reach live scores — showing demo data", systemImage: "wifi.exclamationmark")
                                 .font(NF.label(13, .semibold)).foregroundStyle(Neon.magenta)
@@ -84,68 +83,148 @@ struct ScoresView: View {
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
             .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showCalendar) { CalendarSheet().environmentObject(store) }
         }
     }
 
     private var header: some View {
         HStack(alignment: .center) {
-            ScreenTitle(eyebrow: "NeonScore", title: "Scores", subtitle: subtitle)
+            ScreenTitle(eyebrow: "", title: "Scores", subtitle: subtitle)
             Spacer()
             Button { Haptic.tap(); showSettings = true } label: {
                 Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 17, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
-                    .background(Color.white.opacity(0.08), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1))
+                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.9))
+                    .frame(width: 40, height: 40)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
             }
             .buttonStyle(PressStyle())
         }
         .padding(.horizontal, 20)
     }
 
+    // MARK: One slim control row: day stepper + live shortcut + filter menu
+
+    private func stepDay(_ n: Int) {
+        guard let d = Calendar.current.date(byAdding: .day, value: n, to: store.date) else { return }
+        Haptic.tap(); Sfx.play(.app); store.select(date: d)
+    }
+
+    private var dayLabel: String {
+        let cal = Calendar.current
+        if cal.isDateInToday(store.date) { return "Today" }
+        if cal.isDateInTomorrow(store.date) { return "Tomorrow" }
+        if cal.isDateInYesterday(store.date) { return "Yesterday" }
+        return store.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+
+    private var controls: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 0) {
+                Button { stepDay(-1) } label: { Image(systemName: "chevron.left").font(.system(size: 13, weight: .heavy)).frame(width: 34, height: 38) }
+                Button { Haptic.tap(); showCalendar = true } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "calendar").font(.system(size: 12, weight: .bold)).foregroundStyle(Neon.cyan)
+                        Text(dayLabel.uppercased()).font(NF.title(16, .heavy)).tracking(0.8).lineLimit(1)
+                    }
+                    .padding(.horizontal, 4).frame(height: 38)
+                }
+                Button { stepDay(1) } label: { Image(systemName: "chevron.right").font(.system(size: 13, weight: .heavy)).frame(width: 34, height: 38) }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.white)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+            Spacer(minLength: 0)
+            if liveCount > 0 {
+                Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { filter = filter == .live ? .all : .live } } label: {
+                    HStack(spacing: 5) {
+                        Circle().fill(Neon.loss).frame(width: 7, height: 7)
+                        Text("\(liveCount) LIVE").font(NF.title(15, .heavy)).tracking(0.8)
+                    }
+                    .padding(.horizontal, 12).frame(height: 38)
+                    .foregroundStyle(filter == .live ? Neon.black : .white)
+                    .background(filter == .live ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(PressStyle())
+            }
+            Menu {
+                ForEach(ScoreFilter.allCases) { f in
+                    Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { filter = f } } label: {
+                        Label("\(f.rawValue)  ·  \(matches(for: f).count)", systemImage: filter == f ? "checkmark" : "circle")
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12, weight: .heavy))
+                    Text(filter == .all ? "\(visible.count)" : filter.rawValue.uppercased()).font(NF.title(15, .heavy)).tracking(0.6)
+                }
+                .padding(.horizontal, 12).frame(height: 38)
+                .foregroundStyle(filter == .all ? Color.white : Neon.black)
+                .background(filter == .all ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Neon.cyan), in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    // MARK: Featured: slim cards, the next one peeks in
+
     private var featuredSection: some View {
-        VStack(spacing: 8) {
-            SectionTitle(text: liveCount > 0 ? "Featured · live" : "Featured", trailing: "\(featured.count) games")
-                .padding(.horizontal, 16)
+        Group {
             if featured.count == 1, let m = featured.first {
                 NavigationLink(value: m) { FeaturedCard(match: m) }
                     .buttonStyle(PressStyle())
                     .padding(.horizontal, 16)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 0) {
+                    HStack(spacing: 10) {
                         ForEach(featured) { m in
                             NavigationLink(value: m) { FeaturedCard(match: m) }
                                 .buttonStyle(PressStyle())
-                                .padding(.horizontal, 16)
-                                .containerRelativeFrame(.horizontal)
+                                .containerRelativeFrame(.horizontal) { w, _ in w * 0.86 }
                         }
                     }
                     .scrollTargetLayout()
                 }
-                .scrollTargetBehavior(.paging)
+                .contentMargins(.horizontal, 16, for: .scrollContent)
+                .scrollTargetBehavior(.viewAligned)
             }
         }
     }
 
     @ViewBuilder private var content: some View {
         if store.loading && store.matches.isEmpty {
-            SkeletonList(count: 6, height: 96)
+            SkeletonList(count: 6, height: 70)
         } else if visible.isEmpty {
             VStack(spacing: 12) {
-                Image(systemName: "sportscourt").font(.system(size: 44)).foregroundStyle(Neon.gradientDiag)
+                Image(systemName: "sportscourt").font(.system(size: 40)).foregroundStyle(.white.opacity(0.35))
                 Text(emptyText).font(NF.body(16, .medium)).foregroundStyle(Neon.textDim)
             }
-            .padding(.top, 50)
+            .padding(.top, 40)
         } else {
             ForEach(groups, id: \.0) { name, list in
-                VStack(spacing: 10) {
-                    SectionTitle(text: name, trailing: "\(list.count) \(list.count == 1 ? "game" : "games")")
-                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, match in
-                        NavigationLink(value: match) { MatchRow(match: match) }
-                            .buttonStyle(PressStyle())
-                            .fadeIn(idx)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(name.uppercased()).font(NF.label(12, .heavy)).tracking(1.6).foregroundStyle(Neon.textDim)
+                        Spacer()
+                        Text("\(list.count)").font(NF.label(12, .bold)).foregroundStyle(Neon.textFaint)
                     }
+                    .padding(.horizontal, 6)
+                    VStack(spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { idx, match in
+                            NavigationLink(value: match) { MatchRow(match: match) }
+                                .buttonStyle(PressStyle())
+                            if idx < list.count - 1 {
+                                Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.leading, 76)
+                            }
+                        }
+                    }
+                    .background(.ultraThinMaterial.opacity(0.55), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(Neon.surface.opacity(0.45), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.10), lineWidth: 1))
+                    .fadeIn(0)
                 }
                 .padding(.horizontal, 16)
             }
@@ -240,98 +319,101 @@ struct DateStrip: View {
     }
 }
 
-// MARK: - Featured card
+// MARK: - Calendar sheet
+
+struct CalendarSheet: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var picked = Date()
+
+    var body: some View {
+        VStack(spacing: 10) {
+            DatePicker("", selection: $picked, displayedComponents: .date)
+                .datePickerStyle(.graphical).tint(Neon.cyan).labelsHidden()
+                .padding(.horizontal, 8)
+            HStack(spacing: 10) {
+                Button { picked = Date() } label: {
+                    Text("TODAY").font(NF.title(17, .heavy)).tracking(1).foregroundStyle(Neon.cyan)
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(Neon.cyan.opacity(0.14), in: Capsule())
+                }
+                Button { Haptic.tap(); store.select(date: picked); dismiss() } label: {
+                    Text("GO").font(NF.title(17, .heavy)).tracking(1).foregroundStyle(Neon.black)
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(Neon.cyan, in: Capsule())
+                }
+            }
+            .buttonStyle(PressStyle())
+            .padding(.horizontal, 16)
+        }
+        .padding(.top, 16).padding(.bottom, 10)
+        .presentationDetents([.medium])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(.ultraThinMaterial)
+        .preferredColorScheme(.dark)
+        .onAppear { picked = store.date }
+    }
+}
+
+// MARK: - Featured card (slim)
 
 struct FeaturedCard: View {
     let match: Match
-    @State private var glow = false
 
     private var awayColor: Color { Color.team(match.away.colorHex, fallback: Neon.cyan) }
     private var homeColor: Color { Color.team(match.home.colorHex, fallback: Neon.magenta) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        VStack(spacing: 10) {
-            HStack {
-                Text(match.group.uppercased()).font(NF.label(12, .heavy)).tracking(1).foregroundStyle(Neon.textDim).lineLimit(1)
-                Spacer()
-                statusPill
-            }
-            HStack(alignment: .center, spacing: 0) {
-                team(match.away)
-                scoreBlock.frame(maxWidth: .infinity)
-                team(match.home)
-            }
-            if let meta { Text(meta).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint).lineLimit(1) }
+        HStack(spacing: 0) {
+            team(match.away)
+            center.frame(maxWidth: .infinity)
+            team(match.home)
         }
+        .padding(.horizontal, 12).padding(.vertical, 14)
         .frame(maxWidth: .infinity)
-        .padding(14)
         .background(
             ZStack {
-                shape.fill(Neon.surface.opacity(0.86))
-                shape.fill(LinearGradient(colors: [awayColor.opacity(0.34), .clear, homeColor.opacity(0.34)], startPoint: .leading, endPoint: .trailing))
-                if let img = Art.backdrop(match.sport) {
-                    GeometryReader { g in
-                        Image(uiImage: img).resizable().scaledToFill()
-                            .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.12)
-                    }
-                }
+                shape.fill(.ultraThinMaterial)
+                shape.fill(Neon.surface.opacity(0.45))
+                shape.fill(LinearGradient(colors: [awayColor.opacity(0.22), .clear, homeColor.opacity(0.22)], startPoint: .leading, endPoint: .trailing))
             }
-            .clipShape(shape)
         )
-        .overlay(shape.strokeBorder(match.state == .live ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.14)),
-                                    lineWidth: match.state == .live ? 1.6 : 1))
-        .shadow(color: match.state == .live ? Neon.magenta.opacity(glow ? 0.42 : 0.18) : Color.black.opacity(0.4), radius: 14, y: 6)
-        .onAppear {
-            if match.state == .live { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true } }
-        }
-    }
-
-    private var meta: String? {
-        let bits = [match.odds, match.broadcast].compactMap { $0 }.filter { !$0.isEmpty }
-        return bits.isEmpty ? nil : bits.joined(separator: "  ·  ")
-    }
-
-    @ViewBuilder private var statusPill: some View {
-        if match.state == .live { LivePill(text: match.statusText.uppercased()) }
-        else {
-            Text(match.statusText.uppercased()).font(NF.label(12, .heavy)).tracking(0.8)
-                .foregroundStyle(match.state == .finished ? Neon.textDim : Neon.cyan)
-                .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Color.white.opacity(0.08), in: Capsule())
-        }
+        .overlay(shape.strokeBorder(match.state == .live ? AnyShapeStyle(Neon.cyan.opacity(0.8)) : AnyShapeStyle(Color.white.opacity(0.14)), lineWidth: match.state == .live ? 1.4 : 1))
     }
 
     private func team(_ s: Side) -> some View {
-        VStack(spacing: 6) {
-            LogoView(side: s, sport: match.sport, size: 52)
-            Text(match.sport.isTennis ? s.name : s.short).font(NF.label(14, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
-            if let r = s.record { Text(r).font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1) }
+        VStack(spacing: 5) {
+            LogoView(side: s, sport: match.sport, size: 46)
+            Text(match.sport.isTennis ? s.name : s.short).font(NF.title(17, .heavy)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.6)
         }
-        .frame(width: 84)
+        .frame(width: 78)
     }
 
-    @ViewBuilder private var scoreBlock: some View {
-        if match.state == .upcoming {
-            VStack(spacing: 2) {
+    @ViewBuilder private var center: some View {
+        VStack(spacing: 3) {
+            if match.state == .live { LivePill(text: match.statusText.uppercased()) }
+            else {
+                Text(match.state == .upcoming ? "UP NEXT" : match.statusText.uppercased())
+                    .font(NF.label(10.5, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint)
+            }
+            if match.state == .upcoming {
                 Text(match.start.map { $0.formatted(.dateTime.hour().minute()) } ?? "TBD")
-                    .font(NF.display(34, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
-                Text("VS").font(NF.label(12, .heavy)).tracking(2).foregroundStyle(Neon.textFaint)
+                    .font(NF.display(30, .heavy)).lineLimit(1).minimumScaleFactor(0.6)
+            } else {
+                HStack(spacing: 6) {
+                    Text(match.away.score).frame(maxWidth: .infinity, alignment: .trailing)
+                    Text("–").foregroundStyle(Neon.textFaint)
+                    Text(match.home.score).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(NF.display(32, .black)).lineLimit(1).minimumScaleFactor(0.5)
+                .contentTransition(.numericText())
             }
-        } else {
-            HStack(spacing: 6) {
-                Text(match.away.score).frame(maxWidth: .infinity, alignment: .trailing)
-                Text("–").foregroundStyle(Neon.textFaint)
-                Text(match.home.score).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .font(NF.display(42, .black)).lineLimit(1).minimumScaleFactor(0.5)
-            .contentTransition(.numericText())
-            .animation(.snappy, value: match.away.score + match.home.score)
         }
     }
 }
 
-// MARK: - Match row
+// MARK: - Match row (flat; the group supplies the glass)
 
 struct MatchRow: View {
     @EnvironmentObject var store: AppStore
@@ -339,71 +421,64 @@ struct MatchRow: View {
     let match: Match
 
     var body: some View {
-        HStack(spacing: 0) {
-            statusColumn.frame(width: 64)
-            Rectangle().fill(Color.white.opacity(0.09)).frame(width: 1).padding(.vertical, 2)
-            VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 10) {
+            statusColumn.frame(width: 56)
+            VStack(spacing: 10) {
                 teamLine(match.away)
                 teamLine(match.home)
-                if showOdds, let meta { Text(meta).font(NF.label(11, .semibold)).foregroundStyle(Neon.textFaint).lineLimit(1) }
             }
-            .padding(.leading, 12)
             Button { store.toggle(match) } label: {
                 Image(systemName: store.isFavorite(match) ? "star.fill" : "star")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(store.isFavorite(match) ? Neon.magenta : Neon.textFaint)
-                    .frame(width: 32, height: 40)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(store.isFavorite(match) ? Neon.cyan : Neon.textFaint)
+                    .frame(width: 28, height: 40)
             }
             .buttonStyle(.borderless)
         }
-        .neonCard(highlight: match.state == .live, padding: 12, tint: match.state == .live ? match.sport.accent : nil)
-    }
-
-    private var meta: String? {
-        let bits = [match.odds, match.broadcast].compactMap { $0 }.filter { !$0.isEmpty }
-        return bits.isEmpty ? nil : bits.joined(separator: "  ·  ")
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .contentShape(Rectangle())
+        .overlay(alignment: .leading) {
+            if match.state == .live { Capsule().fill(Neon.cyan).frame(width: 3, height: 34).padding(.leading, 4) }
+        }
     }
 
     @ViewBuilder private var statusColumn: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             switch match.state {
             case .live:
-                LivePill(text: "LIVE")
-                Text(match.statusText).font(NF.label(13, .bold)).foregroundStyle(.white)
-                    .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
+                Text("LIVE").font(NF.label(11, .heavy)).tracking(1.2).foregroundStyle(Neon.loss)
+                Text(match.statusText).font(NF.label(12, .bold)).foregroundStyle(.white).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
             case .upcoming:
                 Text(match.start.map { $0.formatted(.dateTime.hour().minute()) } ?? match.statusText)
-                    .font(NF.display(20, .heavy)).foregroundStyle(Neon.cyan).lineLimit(1).minimumScaleFactor(0.7)
-                Text("SOON").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
+                    .font(NF.display(18, .heavy)).foregroundStyle(Neon.cyan).lineLimit(1).minimumScaleFactor(0.7)
+                if showOdds, let o = match.odds, !o.isEmpty {
+                    Text(o).font(NF.label(10, .semibold)).foregroundStyle(Neon.textFaint).lineLimit(1).minimumScaleFactor(0.6)
+                }
             case .finished:
-                Text(match.statusText.uppercased()).font(NF.label(13, .heavy)).foregroundStyle(Neon.textDim)
+                Text(match.statusText.uppercased()).font(NF.label(12, .heavy)).foregroundStyle(Neon.textDim)
                     .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.7)
             }
         }
-        .padding(.trailing, 8)
     }
 
     private func teamLine(_ side: Side) -> some View {
         let dim = match.state == .finished && !side.winner
         return HStack(spacing: 10) {
-            LogoView(side: side, sport: match.sport, size: 30)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(side.name).font(NF.body(15, side.winner ? .bold : .semibold)).lineLimit(1)
-                    .foregroundStyle(dim ? Neon.textDim : .white)
-                if let r = side.record { Text(r).font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint) }
-            }
+            LogoView(side: side, sport: match.sport, size: 26)
+            Text(side.name).font(NF.body(15, side.winner ? .bold : .semibold)).lineLimit(1)
+                .foregroundStyle(dim ? Neon.textDim : .white)
             Spacer(minLength: 4)
             if match.sport.isTennis && !side.lines.isEmpty {
                 HStack(spacing: 8) {
                     ForEach(Array(side.lines.enumerated()), id: \.offset) { _, s in
-                        Text(s).font(NF.display(20, .bold)).foregroundStyle(dim ? Neon.textDim : .white)
+                        Text(s).font(NF.display(19, .bold)).foregroundStyle(dim ? Neon.textDim : .white)
                     }
                 }
                 .fixedSize()
             } else if !side.score.isEmpty {
-                Text(side.score).font(NF.display(28, .black)).lineLimit(1).fixedSize()
+                Text(side.score).font(NF.display(24, .black)).lineLimit(1).fixedSize()
                     .foregroundStyle(side.winner || match.state == .live ? Neon.cyan : (dim ? Neon.textDim : .white))
-                    .frame(minWidth: 36, alignment: .trailing)
+                    .frame(minWidth: 30, alignment: .trailing)
                     .contentTransition(.numericText())
                     .animation(.snappy, value: side.score)
             }

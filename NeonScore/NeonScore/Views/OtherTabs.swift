@@ -7,9 +7,9 @@ struct ScreenTitle: View {
     var subtitle: String? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(eyebrow.uppercased()).font(NF.label(11, .heavy)).tracking(3.2).foregroundStyle(Neon.gradient)
-            Text(title.uppercased()).font(NF.title(40, .black)).tracking(1).foregroundStyle(.white)
-                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, -2)
+            if !eyebrow.isEmpty { Text(eyebrow.uppercased()).font(NF.label(11, .heavy)).tracking(3.2).foregroundStyle(Neon.gradient) }
+            Text(title.uppercased()).font(NF.title(eyebrow.isEmpty ? 34 : 40, .black)).tracking(1).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, eyebrow.isEmpty ? 0 : -2)
             if let subtitle {
                 Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim).lineLimit(1).padding(.top, 1)
             }
@@ -118,7 +118,7 @@ struct FavoritesView: View {
             VStack(spacing: 10) {
                 SectionTitle(text: title, trailing: "\(list.count)")
                 ForEach(list) { m in
-                    NavigationLink(value: m) { MatchRow(match: m) }.buttonStyle(PressStyle())
+                    NavigationLink(value: m) { MatchRow(match: m).neonCard(padding: 0) }.buttonStyle(PressStyle())
                 }
             }
             .padding(.horizontal, 16)

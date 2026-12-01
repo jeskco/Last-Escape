@@ -107,7 +107,7 @@ struct TeamView: View {
                 VStack(spacing: 10) {
                     SectionTitle(text: "Next up", trailing: "\(min(upcoming.count, 6)) games")
                     ForEach(upcoming.prefix(6)) { m in
-                        NavigationLink(value: m) { MatchRow(match: m) }.buttonStyle(PressStyle())
+                        NavigationLink(value: m) { MatchRow(match: m).neonCard(padding: 0) }.buttonStyle(PressStyle())
                     }
                 }
                 .padding(.horizontal, 16)
@@ -116,7 +116,7 @@ struct TeamView: View {
                 VStack(spacing: 10) {
                     SectionTitle(text: "Recent results")
                     ForEach(results.prefix(8)) { m in
-                        NavigationLink(value: m) { MatchRow(match: m) }.buttonStyle(PressStyle())
+                        NavigationLink(value: m) { MatchRow(match: m).neonCard(padding: 0) }.buttonStyle(PressStyle())
                     }
                 }
                 .padding(.horizontal, 16)
