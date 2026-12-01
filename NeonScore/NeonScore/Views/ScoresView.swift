@@ -10,29 +10,15 @@ private enum HomePanel: Equatable {
     case list
 }
 
-private struct FramesKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
-}
-
-extension View {
-    fileprivate func reportFrame(_ id: String) -> some View {
-        background(GeometryReader { g in Color.clear.preference(key: FramesKey.self, value: [id: g.frame(in: .named("homeArea"))]) })
-    }
-}
 
 /// One screen, no scrolling. Cards expand in place into full detail.
 struct ScoresView: View {
     @EnvironmentObject var store: AppStore
+    @StateObject private var ex = ExpandController<HomePanel>()
     @State private var filter: ScoreFilter = .all
     @State private var showSettings = false
     @State private var showCalendar = false
     @State private var heroIndex = 0
-    @State private var panel: HomePanel?
-    @State private var panelFrom: CGRect = .zero
-    @State private var expanded = false
-    @State private var showContent = false
-    @State private var frames: [String: CGRect] = [:]
 
     private func matches(for f: ScoreFilter) -> [Match] {
         switch f {
@@ -55,11 +41,9 @@ struct ScoresView: View {
         return Array((live + fav + soon + rest).prefix(5))
     }
 
-    /// Changes only when the set of games on screen changes (new day, sport, filter, hero) - never on a score tick.
-    private var gridKey: String { store.matches.map(\.id).joined(separator: ",") + "|" + filter.rawValue + "|" + (hero?.id ?? "") }
-
-    private var hero: Match? { featured.indices.contains(heroIndex) ? featured[heroIndex] : featured.first }
-    private var gridMatches: [Match] { visible.filter { $0.id != hero?.id } }
+    /// The grid never reacts to swiping the hero: it only leaves out the first featured game.
+    private var gridMatches: [Match] { visible.filter { $0.id != featured.first?.id } }
+    private var gridKey: String { gridMatches.map(\.id).joined(separator: ",") + "|" + filter.rawValue }
 
     private var groups: [(String, [Match])] {
         var order: [String] = []
@@ -78,28 +62,20 @@ struct ScoresView: View {
             ZStack {
                 NeonBackground(sport: store.sport)
                 VStack(spacing: 12) {
-                    VStack(spacing: 2) {
-                        header
-                        SportPicker(selection: Binding(get: { store.sport }, set: { _ in }), onChange: { s in
-                            Sfx.play(.app); Haptic.tap(); filter = .all; heroIndex = 0; close(animated: false); store.select(s)
-                        }, inset: 0)
+                    VStack(spacing: 12) {
+                        TopBand(title: "Scores") {
+                            BandButton(icon: "slider.horizontal.3") { showSettings = true }
+                        } extra: {
+                            SportPicker(selection: Binding(get: { store.sport }, set: { _ in }), onChange: { s in
+                                Sfx.play(.app); Haptic.tap(); filter = .all; heroIndex = 0; ex.close(animated: false); store.select(s)
+                            }, inset: 0)
+                        }
+                        controls
                     }
-                    .padding(.horizontal, 20)
-                    .background(alignment: .top) {
-                        // blends into the screen: no card, just a soft fade behind the top band
-                        LinearGradient(colors: [Neon.black.opacity(0.78), Neon.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
-                            .padding(.horizontal, -20).padding(.bottom, -14).ignoresSafeArea(edges: .top)
-                    }
-                    controls
-                    ZStack {
+                    .closesPanel(ex.isOpen) { ex.close() }
+                    ExpandHost(ex: ex, title: { panelTitle($0) }, trailing: { trailing($0) }) {
                         homeBody
-                            .opacity(panel == nil ? 1 : (expanded ? 0 : 1))
-                            .animation(.easeInOut(duration: 0.25), value: expanded)
-                        if panel != nil { panelView }
-                    }
-                    .coordinateSpace(name: "homeArea")
-                    .onPreferenceChange(FramesKey.self) { frames = $0 }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } detail: { panelContent($0) }
                 }
                 .padding(.bottom, 74)
                 .animation(.easeInOut(duration: 0.3), value: store.sport)
@@ -113,26 +89,11 @@ struct ScoresView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center) {
-            ScreenTitle(eyebrow: "", title: "Scores")
-            Spacer()
-            Button { Haptic.tap(); showSettings = true } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.9))
-                    .frame(width: 40, height: 40)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
-            }
-            .buttonStyle(PressStyle())
-        }
-    }
-
     // MARK: Controls
 
     private func stepDay(_ n: Int) {
         guard let d = Calendar.current.date(byAdding: .day, value: n, to: store.date) else { return }
-        Haptic.tap(); Sfx.play(.app); close(animated: false); store.select(date: d)
+        Haptic.tap(); Sfx.play(.app); ex.close(animated: false); store.select(date: d)
     }
 
     private var dayLabel: String {
@@ -196,9 +157,6 @@ struct ScoresView: View {
 
     // MARK: Home: hero + jumbo cards, always fits one screen
 
-    private let cardH: CGFloat = 96
-    private let gap: CGFloat = 10
-
     @ViewBuilder private var homeBody: some View {
         if store.loading && store.matches.isEmpty {
             VStack(spacing: 10) { SkeletonCard(height: 170); SkeletonCard(height: 96); SkeletonCard(height: 96) }.padding(.horizontal, 16)
@@ -211,78 +169,33 @@ struct ScoresView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            GeometryReader { geo in
-                let heroH: CGFloat = 176
-                let free = geo.size.height - (hero == nil ? 0 : heroH + gap)
-                let rows = max(1, Int((free + gap) / (cardH + gap)))
-                let cap = rows * 2
-                let all = gridMatches
-                let shown = all.count > cap ? Array(all.prefix(cap - 1)) : all
-                let more = all.count - shown.count
-                VStack(spacing: gap) {
-                    if let h = hero { heroCard(h, height: heroH) }
-                    Group {
-                        if visible.isEmpty || (all.isEmpty && hero != nil && filter != .all && !visible.contains(where: { $0.id == hero?.id })) {
-                            Text(emptyText).font(NF.body(15, .medium)).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            let cells: [GridCell] = shown.map { .game($0) } + (more > 0 ? [.more(more)] : [])
-                            let chunks = stride(from: 0, to: cells.count, by: 2).map { Array(cells[$0..<min($0 + 2, cells.count)]) }
-                            VStack(spacing: gap) {
-                                ForEach(Array(chunks.enumerated()), id: \.offset) { r, pair in
-                                    HStack(spacing: gap) {
-                                        ForEach(Array(pair.enumerated()), id: \.element.id) { c, cell in
-                                            cellView(cell).riseIn(r * 2 + c)
-                                        }
-                                        if pair.count == 1 { Color.clear.frame(maxWidth: .infinity) }
-                                    }
-                                    .frame(height: cardH)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                        }
+            VStack(spacing: 10) {
+                if !featured.isEmpty { heroCard(height: 176) }
+                Group {
+                    if gridMatches.isEmpty {
+                        Text(emptyText).font(NF.body(15, .medium)).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        FitGrid(items: gridMatches, tile: { m, _ in
+                            Button { ex.open(.match(m), frameID: m.id) } label: { GameCard(match: m) }
+                                .buttonStyle(PressStyle())
+                                .reportFrame(m.id)
+                        }, onMore: { ex.open(.list, frameID: "more") })
                     }
-                    .id(gridKey)
-                    .transition(.opacity)
                 }
-                .padding(.horizontal, 16)
-                .animation(.easeInOut(duration: 0.28), value: gridKey)
-            }
-        }
-    }
-
-    private enum GridCell: Identifiable {
-        case game(Match), more(Int)
-        var id: String { switch self { case .game(let m): return m.id; case .more: return "more" } }
-    }
-
-    @ViewBuilder private func cellView(_ cell: GridCell) -> some View {
-        switch cell {
-        case .game(let m):
-            Button { open(.match(m), frameID: m.id) } label: { GameCard(match: m) }
-                .buttonStyle(PressStyle())
-                .reportFrame(m.id)
+                .id(gridKey)
                 .transition(.opacity)
-        case .more(let n):
-            Button { open(.list, frameID: "more") } label: {
-                VStack(spacing: 4) {
-                    Image(systemName: "square.grid.2x2.fill").font(.system(size: 26, weight: .semibold)).foregroundStyle(Neon.cyan)
-                    Text("+\(n) MORE").font(NF.title(17, .heavy)).tracking(1)
-                    Text("tap to open all").font(NF.label(10.5, .medium)).foregroundStyle(Neon.textFaint)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .glassTile()
             }
-            .buttonStyle(PressStyle())
-            .reportFrame("more")
+            .padding(.horizontal, 16)
+            .animation(.easeInOut(duration: 0.28), value: gridKey)
         }
     }
 
-    private func heroCard(_ m: Match, height: CGFloat) -> some View {
+    private func heroCard(height: CGFloat) -> some View {
         VStack(spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(Array(featured.enumerated()), id: \.element.id) { i, f in
-                        Button { open(.match(f), frameID: "hero") } label: { HeroCard(match: f) }
+                        Button { ex.open(.match(f), frameID: "hero") } label: { HeroCard(match: f) }
                             .buttonStyle(PressStyle())
                             .containerRelativeFrame(.horizontal)
                             .id(i)
@@ -291,7 +204,7 @@ struct ScoresView: View {
                 .scrollTargetLayout()
             }
             .scrollTargetBehavior(.paging)
-            .scrollPosition(id: Binding(get: { heroIndex as Int? }, set: { if let v = $0 { heroIndex = v } }))
+            .scrollPosition(id: Binding(get: { heroIndex as Int? }, set: { if let v = $0, v != heroIndex { heroIndex = v } }))
             .frame(height: height - 14)
             .reportFrame("hero")
             if featured.count > 1 {
@@ -315,89 +228,28 @@ struct ScoresView: View {
         }
     }
 
-    // MARK: Expand in place
+    // MARK: Panel content
 
-    private func open(_ p: HomePanel, frameID: String) {
-        Haptic.tap(); Sfx.play(.app)
-        panelFrom = frames[frameID] ?? CGRect(x: 16, y: 0, width: 160, height: cardH)
-        panel = p
-        expanded = false; showContent = false
-        AmbientPlayer.shared.setActive(false)
-        DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { expanded = true }
-        }
-        // heavy detail content only appears once the card has finished growing
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
-            if panel != nil && expanded { withAnimation(.easeOut(duration: 0.22)) { showContent = true } }
-        }
-    }
-
-    private func close(animated: Bool = true) {
-        guard panel != nil else { return }
-        if !animated { panel = nil; expanded = false; showContent = false; resumeAmbient(); return }
-        Haptic.tap()
-        withAnimation(.easeIn(duration: 0.12)) { showContent = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { expanded = false }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !expanded { panel = nil; resumeAmbient() } }
-    }
-
-    private func resumeAmbient() {
-        if UserDefaults.standard.object(forKey: "bgVideo") as? Bool ?? true { AmbientPlayer.shared.setActive(true) }
-    }
-
-    private var panelView: some View {
-        GeometryReader { geo in
-            let target = CGRect(x: 12, y: 0, width: geo.size.width - 24, height: geo.size.height)
-            let r = expanded ? target : panelFrom
-            let shape = RoundedRectangle(cornerRadius: expanded ? 30 : 22, style: .continuous)
-            ZStack(alignment: .top) {
-                shape.fill(Neon.surface.opacity(0.97))
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.07), .clear], startPoint: .top, endPoint: .bottom))
-                VStack(spacing: 0) {
-                    HStack {
-                        Button { close() } label: {
-                            Image(systemName: "chevron.down").font(.system(size: 15, weight: .heavy))
-                                .frame(width: 38, height: 38).background(Color.white.opacity(0.10), in: Circle())
-                        }
-                        .buttonStyle(PressStyle())
-                        Spacer()
-                        Text(panelTitle.uppercased()).font(NF.label(12, .heavy)).tracking(1.6).foregroundStyle(Neon.textDim).lineLimit(1)
-                        Spacer()
-                        if case .match(let m) = panel {
-                            Button { store.toggle(m) } label: {
-                                Image(systemName: store.isFavorite(m) ? "star.fill" : "star").font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(store.isFavorite(m) ? Neon.cyan : .white)
-                                    .frame(width: 38, height: 38).background(Color.white.opacity(0.10), in: Circle())
-                            }
-                            .buttonStyle(PressStyle())
-                        } else { Color.clear.frame(width: 38, height: 38) }
-                    }
-                    .padding(.horizontal, 10).padding(.top, 10)
-                    if showContent { panelContent.transition(.opacity) }
-                    else { Spacer(minLength: 0) }
-                }
-                .opacity(expanded ? 1 : 0)
-                .animation(.easeOut(duration: 0.2), value: expanded)
-            }
-            .frame(width: r.width, height: r.height)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-            .position(x: r.midX, y: r.midY)
-        }
-    }
-
-    private var panelTitle: String {
-        switch panel {
+    private func panelTitle(_ p: HomePanel) -> String {
+        switch p {
         case .match(let m): return m.group
         case .list: return "All games · \(visible.count)"
-        case nil: return ""
         }
     }
 
-    @ViewBuilder private var panelContent: some View {
-        switch panel {
+    private func trailing(_ p: HomePanel) -> AnyView {
+        if case .match(let m) = p {
+            return AnyView(Button { store.toggle(m) } label: {
+                Image(systemName: store.isFavorite(m) ? "star.fill" : "star").font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(store.isFavorite(m) ? Neon.cyan : .white)
+                    .frame(width: 38, height: 38).background(Color.white.opacity(0.10), in: Circle())
+            }.buttonStyle(PressStyle()))
+        }
+        return AnyView(Color.clear.frame(width: 38, height: 38))
+    }
+
+    @ViewBuilder private func panelContent(_ p: HomePanel) -> some View {
+        switch p {
         case .match(let m):
             MatchDetailView(match: m, embedded: true).id(m.id)
         case .list:
@@ -408,7 +260,7 @@ struct ScoresView: View {
                             Text(name.uppercased()).font(NF.label(11, .heavy)).tracking(1.5).foregroundStyle(Neon.textDim).padding(.horizontal, 6)
                             VStack(spacing: 0) {
                                 ForEach(Array(list.enumerated()), id: \.element.id) { idx, m in
-                                    Button { withAnimation(.easeInOut(duration: 0.25)) { panel = .match(m) } } label: { MatchRow(match: m) }
+                                    Button { ex.swap(.match(m)) } label: { MatchRow(match: m) }
                                         .buttonStyle(PressStyle())
                                     if idx < list.count - 1 { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.leading, 76) }
                                 }
@@ -420,22 +272,7 @@ struct ScoresView: View {
                 .padding(.horizontal, 10).padding(.vertical, 10)
             }
             .scrollIndicators(.hidden)
-        case nil: EmptyView()
         }
-    }
-}
-
-extension View {
-    /// Frosted glass tile used by the home cards.
-    func glassTile(radius: CGFloat = 22) -> some View {
-        background {
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-            ZStack {
-                shape.fill(Neon.surface.opacity(0.72))
-                shape.fill(LinearGradient(colors: [Color.white.opacity(0.09), .clear], startPoint: .top, endPoint: .bottom))
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(LinearGradient(colors: [Color.white.opacity(0.22), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 }
 

@@ -2,9 +2,16 @@ import SwiftUI
 
 // MARK: - Parlay Builder tab
 
+private enum ParlayPanel: Equatable {
+    case leg(String)
+    case slip
+    case insights
+}
+
 struct ParlayView: View {
     var active: Bool
     @ObservedObject private var store = ParlayStore.shared
+    @StateObject private var ex = ExpandController<ParlayPanel>()
     @State private var showBrowser = false
     @State private var showAI = false
     @State private var seg = 0
@@ -15,28 +22,23 @@ struct ParlayView: View {
         NavigationStack {
             ZStack {
                 NeonBackground()
-                ScrollView {
-                    VStack(spacing: 12) {
-                        header
-                        if store.legs.isEmpty {
-                            emptyState
-                        } else {
-                            summaryCard
-                            segmented
-                            Group {
-                                if seg == 0 { slipSection } else { insightsSection }
-                            }
-                            .id(seg)
-                            .transition(.opacity.combined(with: .offset(y: 8)))
+                VStack(spacing: 12) {
+                    TopBand(title: "Parlay", subtitle: "Kalshi prices · AI reality check") {
+                        HStack(spacing: 8) {
+                            BandButton(icon: AIService.hasKey ? "sparkles" : "key.fill", tint: AIService.hasKey ? Neon.cyan : Neon.gold) { showAI = true }
+                            BandButton(icon: "plus", filled: true) { Sfx.play(.whoosh); showBrowser = true }
                         }
                     }
-                    .animation(.smooth(duration: 0.28), value: seg)
-                    .animation(.smooth(duration: 0.3), value: store.legs.count)
-                    .containerRelativeFrame(.horizontal)
-                    .padding(.vertical, 10).padding(.bottom, 30)
+                    .closesPanel(ex.isOpen) { ex.close() }
+                    ExpandHost(ex: ex, title: { p in
+                        switch p {
+                        case .leg(let id): return store.legs.first(where: { $0.id == id })?.pickLabel ?? "Pick"
+                        case .slip: return "Your slip · \(store.legs.count)"
+                        case .insights: return "Insights"
+                        }
+                    }) { home } detail: { detail($0) }
                 }
-                .contentMargins(.bottom, 76, for: .scrollContent)
-                .refreshable { await store.refresh() }
+                .padding(.bottom, 74)
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showBrowser) { MarketBrowserView() }
@@ -48,6 +50,144 @@ struct ParlayView: View {
                     try? await Task.sleep(nanoseconds: 20_000_000_000)
                 }
             }
+        }
+    }
+
+    // MARK: Home (fits one screen)
+
+    @ViewBuilder private var home: some View {
+        if store.legs.isEmpty {
+            VStack(spacing: 14) {
+                Spacer()
+                Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(Neon.gradientDiag)
+                Text("Build your parlay").font(NF.title(30, .heavy)).tracking(0.6)
+                Text("Pick winners, spreads, totals and player props from live Kalshi markets. NeonScore tracks every leg and shows the real chance it all hits.")
+                    .font(NF.body(15)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center).padding(.horizontal, 24)
+                addButton.padding(.top, 6)
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .transition(.opacity)
+        } else {
+            VStack(spacing: 10) {
+                summaryTile
+                FitGrid(items: store.legs, tile: { l, _ in
+                    Button { ex.open(.leg(l.id), frameID: "leg-\(l.id)") } label: { legTile(l) }
+                        .buttonStyle(PressStyle()).reportFrame("leg-\(l.id)")
+                }, onMore: { ex.open(.slip, frameID: "more") })
+                .animation(.easeInOut(duration: 0.25), value: store.legs.count)
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private var summaryTile: some View {
+        let c = store.combined
+        return VStack(spacing: 10) {
+            HStack(spacing: 14) {
+                ZStack {
+                    Circle().stroke(Color.white.opacity(0.1), lineWidth: 8)
+                    Circle().trim(from: 0, to: max(0.02, c)).stroke(Neon.gradient, style: StrokeStyle(lineWidth: 8, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).animation(.spring(response: 0.6, dampingFraction: 0.8), value: c)
+                    VStack(spacing: -4) {
+                        Text("\(Int((c * 100).rounded()))%").font(NF.title(30, .black))
+                            .contentTransition(.numericText()).animation(.snappy, value: Int(c * 100))
+                        Text("CHANCE").font(NF.label(9, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim)
+                    }
+                }
+                .frame(width: 92, height: 92)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(store.verdict.uppercased()).font(NF.title(22, .black)).tracking(1).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(store.hasLost ? Neon.loss : (store.allWon ? Neon.win : Neon.cyan))
+                    stat("Pays", store.money(store.payout))
+                    stat("Exp. value", store.money(store.expectedValue), color: store.expectedValue >= 0 ? Neon.win : Neon.loss)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(spacing: 6) {
+                ForEach(stakes, id: \.self) { s in
+                    let on = store.stake == s
+                    Button { Haptic.tap(); Sfx.play(.app); withAnimation(.snappy) { store.stake = s } } label: {
+                        Text("$\(Int(s))").font(NF.title(15, .heavy)).frame(maxWidth: .infinity).padding(.vertical, 5)
+                            .foregroundStyle(on ? Neon.black : Color.white)
+                            .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
+                    }
+                    .buttonStyle(PressStyle())
+                }
+            }
+            HStack(spacing: 8) {
+                pill("INSIGHTS", icon: "sparkles", tint: Neon.cyan, badge: store.hasLiveLegs ? "LIVE" : nil) { ex.open(.insights, frameID: "summary") }
+                pill("SLIP", icon: "list.bullet", tint: .white, badge: "\(store.legs.count)") { ex.open(.slip, frameID: "summary") }
+                pill("CLEAR", icon: "trash", tint: Neon.loss, badge: nil) { Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { store.clear() } }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .glassTile(radius: 24)
+        .reportFrame("summary")
+    }
+
+    private func pill(_ t: String, icon: String, tint: Color, badge: String?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 12, weight: .bold))
+                Text(t).font(NF.title(14, .heavy)).tracking(0.8)
+                if let badge { Text(badge).font(NF.label(10, .heavy)).padding(.horizontal, 5).background(tint.opacity(0.22), in: Capsule()) }
+            }
+            .foregroundStyle(tint).frame(maxWidth: .infinity).padding(.vertical, 8)
+            .background(tint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(PressStyle())
+    }
+
+    private func legTile(_ l: ParlayLeg) -> some View {
+        let p = store.legProb(l)
+        let prop = l.pickLabel.contains(":") ? l.pickLabel.split(separator: ":").first.map { String($0).trimmingCharacters(in: .whitespaces) } : nil
+        return HStack(spacing: 8) {
+            if let prop, let sp = l.sportEnum, sp.hasTeams || sp.isTennis { PlayerAvatar(name: prop, sport: sp, size: 38) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(l.pickLabel).font(NF.body(13.5, .heavy)).lineLimit(3).multilineTextAlignment(.leading).minimumScaleFactor(0.8)
+                Text(l.eventTitle.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: ""))
+                    .font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let w = l.won {
+                Text(w ? "WON" : "LOST").font(NF.title(17, .black)).foregroundStyle(w ? Neon.win : Neon.loss)
+            } else {
+                Text("\(Int((p * 100).rounded()))%").font(NF.title(24, .black)).foregroundStyle(probColor(p))
+                    .contentTransition(.numericText()).animation(.snappy, value: Int(p * 100))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .glassTile()
+    }
+
+    @ViewBuilder private func detail(_ p: ParlayPanel) -> some View {
+        switch p {
+        case .leg(let id):
+            if let l = store.legs.first(where: { $0.id == id }) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        legLine(l)
+                        PickInsightView(leg: l)
+                        Button(role: .destructive) {
+                            Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { store.remove(l) }; ex.close()
+                        } label: {
+                            Label("Remove pick", systemImage: "trash").font(NF.title(16, .heavy)).tracking(1)
+                                .foregroundStyle(Neon.loss).frame(maxWidth: .infinity).padding(.vertical, 10)
+                                .background(Neon.loss.opacity(0.13), in: Capsule())
+                        }
+                        .buttonStyle(PressStyle())
+                    }
+                    .padding(14)
+                }
+                .scrollIndicators(.hidden)
+            }
+        case .slip:
+            ScrollView { slipSection.padding(.vertical, 8) }.scrollIndicators(.hidden)
+        case .insights:
+            ScrollView { insightsSection.padding(.vertical, 8) }.scrollIndicators(.hidden)
         }
     }
 

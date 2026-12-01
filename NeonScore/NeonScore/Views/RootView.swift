@@ -37,45 +37,57 @@ struct RootView: View {
     }
 }
 
-/// Floating tab bar. Press and slide a finger across it: the glass pill follows you and the tab opens on release.
+/// Floating tab bar. No resting bubble: the active tab is just lit (cyan icon + label, glowing beam on the bar's edge).
+/// Press and slide a finger across and a glass lens appears over the icons and text, only while you drag.
 struct FloatingTabBar: View {
     let tab: Int
     let items: [(String, String)]
     var onSelect: (Int) -> Void
     @State private var hover: Int?
-    @Namespace private var ns
-    private let pad: CGFloat = 6
+    @GestureState private var touching = false
+    private let pad: CGFloat = 8
 
     var body: some View {
         GeometryReader { geo in
             let slot = (geo.size.width - pad * 2) / CGFloat(items.count)
             let shown = hover ?? tab
-            ZStack(alignment: .leading) {
-                // sliding pill
-                Capsule().fill(Neon.cyan.opacity(0.17))
-                    .overlay(Capsule().strokeBorder(Neon.cyan.opacity(0.6), lineWidth: 1))
-                    .shadow(color: Neon.cyan.opacity(0.35), radius: 8)
-                    .frame(width: slot - 4, height: 48)
-                    .offset(x: pad + slot * CGFloat(shown) + 2)
+            ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     ForEach(0..<items.count, id: \.self) { i in
                         let on = shown == i
-                        VStack(spacing: 3) {
-                            Image(systemName: items[i].1).font(.system(size: 19, weight: .semibold))
-                                .shadow(color: on ? Neon.cyan.opacity(0.8) : .clear, radius: 6)
-                                .scaleEffect(on ? 1.12 : 1)
+                        VStack(spacing: 4) {
+                            Image(systemName: items[i].1).font(.system(size: 20, weight: on ? .bold : .medium))
+                                .shadow(color: on ? Neon.cyan.opacity(0.9) : .clear, radius: 7)
+                                .scaleEffect(on ? 1.15 : 1)
                             Text(items[i].0.uppercased()).font(NF.label(8.5, .heavy)).tracking(0.9).lineLimit(1).minimumScaleFactor(0.7)
+                                .opacity(on ? 1 : 0.55)
                         }
                         .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.5))
-                        .frame(width: slot, height: 54)
+                        .frame(width: slot, height: 60)
                     }
                 }
                 .padding(.horizontal, pad)
+                // beam on the top edge marks the active tab (a line, not a bubble)
+                Capsule().fill(Neon.cyan)
+                    .frame(width: slot * 0.42, height: 3)
+                    .shadow(color: Neon.cyan, radius: 6)
+                    .offset(x: pad + slot * CGFloat(shown) + slot * 0.29, y: 0)
+                // glass lens, drawn above icons and labels, only while sliding
+                if touching {
+                    Capsule().fill(Color.white.opacity(0.10))
+                        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.7), Neon.cyan.opacity(0.4)], startPoint: .top, endPoint: .bottom), lineWidth: 1.2))
+                        .shadow(color: Neon.cyan.opacity(0.4), radius: 10)
+                        .frame(width: slot + 6, height: 56)
+                        .offset(x: pad + slot * CGFloat(shown) - 3, y: 2)
+                        .allowsHitTesting(false)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
             }
-            .frame(width: geo.size.width, height: geo.size.height)
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($touching) { _, st, _ in st = true }
                     .onChanged { v in
                         let i = index(v.location.x, slot: slot)
                         if hover != i { hover = i; Haptic.tap() }
@@ -86,17 +98,20 @@ struct FloatingTabBar: View {
                         if i != tab { Sfx.play(.app); onSelect(i) }
                     }
             )
-            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: shown)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: shown)
+            .animation(.spring(response: 0.28, dampingFraction: 0.78), value: touching)
         }
         .frame(height: 60)
         .background {
+            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
             ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(Neon.black.opacity(0.55))
-                Capsule().fill(LinearGradient(colors: [Color.white.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom))
+                shape.fill(.ultraThinMaterial)
+                shape.fill(Neon.black.opacity(0.6))
             }
         }
-        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.28), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
         .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
         .padding(.horizontal, 16)
         .padding(.bottom, 6)

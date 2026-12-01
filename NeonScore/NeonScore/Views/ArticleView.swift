@@ -6,6 +6,7 @@ import WebKit
 /// story sections, quotes, photo galleries and more stories, all inside NeonScore.
 struct ArticleView: View {
     let article: Article
+    var embedded = false
     @State private var content: ArticleContent?
     @State private var loading = true
     @State private var related: [Article] = []
@@ -18,7 +19,7 @@ struct ArticleView: View {
 
     var body: some View {
         ZStack {
-            NeonBackground()
+            if !embedded { NeonBackground() }
             reader
         }
         .navigationTitle("")
@@ -80,7 +81,7 @@ struct ArticleView: View {
             .containerRelativeFrame(.horizontal)
             .padding(.top, 4).padding(.bottom, 30)
         }
-        .contentMargins(.bottom, 76, for: .scrollContent)
+        .contentMargins(.bottom, embedded ? 16 : 76, for: .scrollContent)
     }
 
     /// Shown for video-only stories: our own page, never the ESPN site.

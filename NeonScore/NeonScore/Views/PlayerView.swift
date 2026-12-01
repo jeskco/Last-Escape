@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlayerView: View {
     let player: PlayerInfo
+    var embedded = false
     @State private var profile: PlayerProfile?
     @State private var loading = true
     @State private var tab = 0
@@ -12,7 +13,7 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            NeonBackground(sport: player.sport)
+            if !embedded { NeonBackground(sport: player.sport) }
             ScrollView {
                 VStack(spacing: 18) {
                     hero
@@ -36,7 +37,7 @@ struct PlayerView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }
-            .contentMargins(.bottom, 76, for: .scrollContent)
+            .contentMargins(.bottom, embedded ? 16 : 76, for: .scrollContent)
         }
         .navigationTitle(player.name)
         .navigationBarTitleDisplayMode(.inline)

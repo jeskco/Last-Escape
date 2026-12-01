@@ -3,6 +3,7 @@ import SwiftUI
 struct TeamView: View {
     @EnvironmentObject var store: AppStore
     let team: TeamInfo
+    var embedded = false
     @State private var page: TeamPage?
     @State private var loading = true
     @State private var tab = 0
@@ -21,7 +22,7 @@ struct TeamView: View {
 
     var body: some View {
         ZStack {
-            NeonBackground(sport: team.sport)
+            if !embedded { NeonBackground(sport: team.sport) }
             ScrollView {
                 VStack(spacing: 18) {
                     hero
@@ -35,7 +36,7 @@ struct TeamView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }
-            .contentMargins(.bottom, 76, for: .scrollContent)
+            .contentMargins(.bottom, embedded ? 16 : 76, for: .scrollContent)
         }
         .navigationTitle(team.short)
         .navigationBarTitleDisplayMode(.inline)
