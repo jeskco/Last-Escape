@@ -86,9 +86,12 @@ final class PickInsights: ObservableObject {
                 let avg = games.map(\.value).reduce(0, +) / Double(games.count)
                 facts.append(String(format: "Average over those games: %.1f", avg))
                 if let line {
-                    let hits = games.filter { $0.value >= line }.count
+                    let under = parts[1].lowercased().contains("under")
+                    func ok(_ v: Double) -> Bool { under ? v < line : v >= line }
+                    let hits = games.filter { ok($0.value) }.count
                     let l5 = games.suffix(5)
-                    facts.append("Cleared \(Int(line)) in \(hits) of last \(games.count) games, and \(l5.filter { $0.value >= line }.count) of last \(l5.count).")
+                    let verb = under ? "Stayed under" : "Cleared"
+                    facts.append("\(verb) \(line.formatted()) in \(hits) of last \(games.count) games, and \(l5.filter { ok($0.value) }.count) of last \(l5.count).")
                 }
             } else {
                 facts.append("No recent game log was available for \(parts[0]).")

@@ -124,7 +124,7 @@ struct ExpandHost<Item: Equatable, Content: View, Detail: View>: View {
                         Spacer()
                         if let it = ex.item { trailing(it) }
                     }
-                    .padding(.horizontal, 10).padding(.top, 10)
+                    .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 4)
                     .contentShape(Rectangle())
                     .gesture(DragGesture().onEnded { if $0.translation.height > 50 { ex.close() } })
                     if ex.showContent, let it = ex.item { detail(it).transition(.opacity) }

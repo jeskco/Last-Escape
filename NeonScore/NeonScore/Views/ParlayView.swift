@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 // MARK: - Parlay Builder tab
 
@@ -13,6 +14,9 @@ struct ParlayView: View {
     @ObservedObject private var store = ParlayStore.shared
     @StateObject private var ex = ExpandController<ParlayPanel>()
     @State private var showBrowser = false
+    @State private var photoItem: PhotosPickerItem?
+    @State private var importing = false
+    @State private var importNote: String?
     @State private var seg = 0
     @Namespace private var segNS
     private let stakes: [Double] = [5, 10, 25, 50, 100]
@@ -23,7 +27,15 @@ struct ParlayView: View {
                 NeonBackground()
                 VStack(spacing: 12) {
                     TopBand(title: "Parlay", subtitle: "Kalshi prices · AI reality check") {
-                        BandButton(icon: "plus", filled: true) { Sfx.play(.whoosh); showBrowser = true }
+                        HStack(spacing: 8) {
+                            PhotosPicker(selection: $photoItem, matching: .images) {
+                                Image(systemName: "camera.viewfinder").font(.system(size: 16, weight: .bold))
+                                    .foregroundStyle(Color.white.opacity(0.95)).frame(width: 40, height: 40)
+                                    .background(Circle().fill(.ultraThinMaterial))
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+                            }
+                            BandButton(icon: "plus", filled: true) { Sfx.play(.whoosh); showBrowser = true }
+                        }
                     }
                     .closesPanel(ex.isOpen) { ex.close() }
                     ExpandHost(ex: ex, title: { p in
@@ -36,6 +48,15 @@ struct ParlayView: View {
                 }
                 .padding(.bottom, 74)
             }
+            .overlay { if importing { importingOverlay } }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                Task { await importPhoto(item) }
+            }
+            .alert("Slip photo", isPresented: Binding(get: { importNote != nil }, set: { if !$0 { importNote = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(importNote ?? "") }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showBrowser) { MarketBrowserView() }
             .task(id: active) {
@@ -59,6 +80,7 @@ struct ParlayView: View {
                 Text("Pick winners, spreads, totals and player props from live Kalshi markets. NeonScore tracks every leg and shows the real chance it all hits.")
                     .font(NF.body(15)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center).padding(.horizontal, 24)
                 addButton.padding(.top, 6)
+                scanButton
                 Spacer()
             }
             .padding(.horizontal, 8)
@@ -183,6 +205,59 @@ struct ParlayView: View {
             ScrollView { slipSection.padding(.vertical, 8) }.scrollIndicators(.hidden)
         case .insights:
             ScrollView { insightsSection.padding(.vertical, 8) }.scrollIndicators(.hidden)
+        }
+    }
+
+    // MARK: Slip photo import
+
+    private var scanButton: some View {
+        PhotosPicker(selection: $photoItem, matching: .images) {
+            HStack(spacing: 8) {
+                Image(systemName: "camera.viewfinder").font(.system(size: 17, weight: .bold))
+                Text("IMPORT FROM A SLIP PHOTO").font(NF.title(16, .heavy)).tracking(1)
+            }
+            .foregroundStyle(Color.white).frame(maxWidth: .infinity).padding(.vertical, 12)
+            .background(Color.white.opacity(0.10), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var importingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView().tint(.white).scaleEffect(1.3)
+                Text("READING YOUR SLIP…").font(NF.title(17, .heavy)).tracking(1.4)
+                Text("Picks that aren't on Kalshi are added anyway.").font(NF.label(12, .medium)).foregroundStyle(Neon.textDim)
+            }
+            .padding(24).glassTile(radius: 24)
+        }
+        .transition(.opacity)
+    }
+
+    @MainActor private func importPhoto(_ item: PhotosPickerItem) async {
+        withAnimation(.easeOut(duration: 0.15)) { importing = true }
+        defer { withAnimation(.easeOut(duration: 0.15)) { importing = false } }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self), let img = UIImage(data: data) else {
+                throw AIError.failed("Couldn't open that photo.")
+            }
+            let r = try await SlipScanner.scan(img)
+            guard !r.picks.isEmpty else {
+                importNote = "I couldn't find any picks in that photo. Try a closer, clearer screenshot of the slip."
+                return
+            }
+            if ex.isOpen { ex.close(animated: false) }
+            store.addImported(r.picks)
+            if let st = r.stake, st > 0 { store.stake = st }
+            Haptic.tap()
+            importing = false
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            ex.open(.insights, frameID: "summary")
+            await store.runAnalysis()
+        } catch {
+            importNote = (error as? LocalizedError)?.errorDescription ?? "Couldn't read that slip. Try again."
         }
     }
 
@@ -492,7 +567,7 @@ struct ParlayView: View {
 
     private var disclaimer: some View {
         VStack(spacing: 6) {
-            if let l = store.legs.first, let url = URL(string: "https://kalshi.com/events/\(l.eventTicker)") {
+            if let l = store.legs.first(where: { !$0.isCustom }), let url = URL(string: "https://kalshi.com/events/\(l.eventTicker)") {
                 Link(destination: url) {
                     Label("Open on Kalshi to place picks", systemImage: "arrow.up.right.square")
                         .font(NF.label(13, .heavy)).foregroundStyle(Neon.cyan)

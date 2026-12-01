@@ -93,6 +93,9 @@ struct ParlayLeg: Identifiable, Codable, Hashable {
     var probNow: Double
     var status: String
     var result: String?
+    /// Imported from a photo of a slip: not a Kalshi market, so it is never refreshed from Kalshi.
+    var custom: Bool? = nil
+    var isCustom: Bool { custom == true }
 
     var id: String { ticker + (yes ? ":Y" : ":N") }
     var sportEnum: Sport? { Sport(rawValue: sport) }

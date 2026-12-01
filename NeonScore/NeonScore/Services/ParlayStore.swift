@@ -52,6 +52,17 @@ final class ParlayStore: ObservableObject {
         Task { await refresh() }
     }
 
+    /// Adds picks read from a slip photo. They are kept on the slip only (one-time use), never written to any market list.
+    func addImported(_ picks: [SlipPick]) {
+        for p in picks {
+            let leg = p.makeLeg()
+            if legs.contains(where: { $0.id == leg.id }) { continue }
+            legs.append(leg)
+        }
+        analysis = nil
+        Task { await refresh() }
+    }
+
     func remove(_ leg: ParlayLeg) {
         legs.removeAll { $0.id == leg.id }
         analysis = nil
@@ -137,7 +148,7 @@ final class ParlayStore: ObservableObject {
 
     func refresh() async {
         guard !legs.isEmpty else { return }
-        let snapshot = legs
+        let snapshot = legs.filter { !$0.isCustom }
         var fetched: [String: KalshiMarket] = [:]
         var ok = false
         await withTaskGroup(of: (String, KalshiMarket?).self) { group in
@@ -146,7 +157,7 @@ final class ParlayStore: ObservableObject {
             }
             for await (t, m) in group { if let m { fetched[t] = m; ok = true } }
         }
-        kalshiOK = ok
+        if !snapshot.isEmpty { kalshiOK = ok }
         if ok {
             var next = legs
             for i in next.indices {
