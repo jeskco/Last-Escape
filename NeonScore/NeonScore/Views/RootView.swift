@@ -16,7 +16,7 @@ struct RootView: View {
                 .environment(\.tabActive, true)
                 .transition(.opacity)
         }
-        .animation(.easeOut(duration: 0.24), value: tab)
+        .animation(.easeOut(duration: 0.16), value: tab)
         .scrollIndicators(.hidden)
         .overlay(alignment: .bottom) {
             FloatingTabBar(tab: tab, items: items) { i in

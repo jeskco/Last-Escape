@@ -147,7 +147,7 @@ struct FavoritesView: View {
             for await list in group { found += list.filter { store.involvesFavorite($0) } }
         }
         for (k, snap) in store.favoriteMatchSnapshots where !found.contains(where: { store.key($0) == k }) { found.append(snap) }
-        withAnimation(.easeInOut(duration: 0.25)) { games = AppStore.sorted(found) }
+        withAnimation(.snappy(duration: 0.2)) { games = AppStore.sorted(found) }
         loading = false
     }
 }
@@ -178,11 +178,11 @@ struct StandingsView: View {
                 NeonBackground(sport: sport)
                 VStack(spacing: 12) {
                     TopBand(title: "Standings", subtitle: sport.fullName) {
-                        if groups.count > 1 { groupMenu }
+                        if groups.count > 1 && !usesSegments { groupMenu }
                     } extra: {
                         SportPicker(selection: $sport, onChange: { s in
                             Sfx.play(.app); Haptic.tap(); ex.close(animated: false)
-                            withAnimation(.easeInOut(duration: 0.25)) { groups = cache[s] ?? []; groupIndex = 0; failed = false }
+                            withAnimation(.snappy(duration: 0.2)) { groups = cache[s] ?? []; groupIndex = 0; failed = false }
                             Task { await load() }
                         }, inset: 0)
                     }
@@ -204,13 +204,13 @@ struct StandingsView: View {
     private var groupMenu: some View {
         Menu {
             ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
-                Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { groupIndex = i } } label: {
-                    Label(g.name, systemImage: i == groupIndex ? "checkmark" : "circle")
+                Button { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { groupIndex = i } } label: {
+                    Label(shortGroup(g.name), systemImage: i == groupIndex ? "checkmark" : "circle")
                 }
             }
         } label: {
             HStack(spacing: 5) {
-                Text((group?.name ?? "GROUP").uppercased()).font(NF.title(14, .heavy)).tracking(0.6).lineLimit(1)
+                Text(shortGroup(group?.name ?? "GROUP").uppercased()).font(NF.title(14, .heavy)).tracking(0.6).lineLimit(1)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .heavy))
             }
             .padding(.horizontal, 12).frame(height: 38).foregroundStyle(.white)
@@ -219,47 +219,83 @@ struct StandingsView: View {
         }
     }
 
-    // MARK: Home tile: the top of the table, as many rows as fit
+    // MARK: Home tile: team sports show the whole table at once; tennis shows what fits
+
+    private func shortGroup(_ n: String) -> String {
+        let l = n.lowercased()
+        if l.contains("american football") { return "AFC" }
+        if l.contains("national football") { return "NFC" }
+        if l.hasPrefix("american") { return "AL" }
+        if l.hasPrefix("national") { return "NL" }
+        if l.contains("east") && !l.contains("south") && !l.contains("north") { return "East" }
+        if l.contains("west") && !l.contains("south") && !l.contains("north") { return "West" }
+        let cleaned = n.replacingOccurrences(of: " Conference", with: "").replacingOccurrences(of: " Division", with: "").replacingOccurrences(of: " League", with: "")
+        return cleaned
+    }
+
+    private var usesSegments: Bool { !sport.isTennis && groups.count > 1 && groups.count <= 4 }
+
+    @ViewBuilder private var segments: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in
+                let on = groupIndex == i
+                Button { Haptic.tap(); Sfx.play(.app); withAnimation(.snappy(duration: 0.2)) { groupIndex = i } } label: {
+                    Text(shortGroup(g.name).uppercased()).font(NF.title(17, .heavy)).tracking(1).lineLimit(1).minimumScaleFactor(0.7)
+                        .frame(maxWidth: .infinity).frame(height: 38)
+                        .foregroundStyle(on ? Neon.black : Color.white.opacity(0.85))
+                        .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(.ultraThinMaterial), in: Capsule())
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
+                }
+                .buttonStyle(PressStyle())
+            }
+        }
+        .padding(.horizontal, 16)
+    }
 
     @ViewBuilder private var tile: some View {
         if loading && groups.isEmpty {
             SkeletonCard(height: 300).padding(.horizontal, 16)
         } else if let g = group {
-            GeometryReader { geo in
-                let rowH: CGFloat = 44
-                let chrome: CGFloat = 40
-                let fit = max(3, Int((geo.size.height - chrome - 16) / rowH))
-                let more = g.rows.count - fit
-                let shownRows = more > 0 ? Array(g.rows.prefix(fit - 1)) : g.rows
-                VStack(spacing: 0) {
-                    headerRow(g, limit: 4)
-                    ForEach(Array(shownRows.enumerated()), id: \.element.id) { i, r in
-                        Button { open(r) } label: { rowView(r, index: i, total: g.rows.count, cols: 4) }
-                            .buttonStyle(PressStyle())
-                            .reportFrame("row-\(r.id)")
-                            .frame(height: rowH)
-                    }
-                    if more > 0 {
-                        Button { Haptic.tap(); ex.open(.full, frameID: "tile") } label: {
-                            HStack(spacing: 6) {
-                                Image(systemName: "square.grid.2x2.fill").foregroundStyle(Neon.cyan)
-                                Text("FULL TABLE · +\(g.rows.count - shownRows.count) MORE").font(NF.title(15, .heavy)).tracking(1)
-                            }
-                            .frame(maxWidth: .infinity).frame(height: rowH)
+            VStack(spacing: 10) {
+                if usesSegments { segments }
+                GeometryReader { geo in
+                    let showAll = !sport.isTennis
+                    let chrome: CGFloat = 40
+                    let avail = geo.size.height - chrome - 12
+                    let rowH: CGFloat = showAll ? max(26, min(52, avail / CGFloat(max(1, g.rows.count)))) : 44
+                    let fit = showAll ? g.rows.count : max(3, Int(avail / rowH))
+                    let more = g.rows.count - fit
+                    let shownRows = more > 0 ? Array(g.rows.prefix(fit - 1)) : g.rows
+                    let cols = showAll ? 4 : 4
+                    VStack(spacing: 0) {
+                        headerRow(g, limit: cols)
+                        ForEach(Array(shownRows.enumerated()), id: \.element.id) { i, r in
+                            Button { open(r) } label: { rowView(r, index: i, total: g.rows.count, cols: cols, rowH: rowH) }
+                                .buttonStyle(PressStyle())
+                                .reportFrame("row-\(r.id)")
+                                .frame(height: rowH)
                         }
-                        .buttonStyle(PressStyle())
+                        if more > 0 {
+                            Button { Haptic.tap(); ex.open(.full, frameID: "tile") } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "square.grid.2x2.fill").foregroundStyle(Neon.cyan)
+                                    Text("FULL TABLE · +\(g.rows.count - shownRows.count) MORE").font(NF.title(15, .heavy)).tracking(1)
+                                }
+                                .frame(maxWidth: .infinity).frame(height: rowH)
+                            }
+                            .buttonStyle(PressStyle())
+                        }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
+                    .padding(.horizontal, 6).padding(.vertical, 6)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .glassTile(radius: 24)
+                    .reportFrame("tile")
                 }
-                .padding(.horizontal, 6).padding(.vertical, 6)
-                .glassTile(radius: 24)
-                .reportFrame("tile")
-                .frame(maxHeight: geo.size.height, alignment: .top)
+                .padding(.horizontal, 16)
             }
-            .padding(.horizontal, 16)
             .id("\(sport.rawValue)-\(groupIndex)")
             .transition(.opacity)
-            .animation(.easeInOut(duration: 0.25), value: groupIndex)
         } else {
             EmptyNote(icon: "list.number", text: failed ? "Couldn't load standings." : "No standings available.")
         }
@@ -325,21 +361,22 @@ struct StandingsView: View {
         return index == 0 ? Neon.gold : nil
     }
 
-    private func rowView(_ r: StandingRow, index: Int, total: Int, cols: Int) -> some View {
+    private func rowView(_ r: StandingRow, index: Int, total: Int, cols: Int, rowH: CGFloat = 44) -> some View {
+        let k = min(1, max(0.8, rowH / 40))
         let fav = store.favoriteTeams.contains("\(sport.rawValue):\(r.id)")
         let zone = zoneColor(index: index, total: total)
         let g = group
         let w = g.map { colW($0, cols) } ?? 44
         return HStack(spacing: 8) {
-            Text("\(r.rank)").font(NF.title(20, .heavy)).foregroundStyle(zone ?? Neon.textDim).frame(width: 24, alignment: .center)
-            LogoView(url: r.logo, fallback: r.short, size: 28, sport: sport.hasTeams ? sport : nil, teamId: r.id)
+            Text("\(r.rank)").font(NF.title(20 * k, .heavy)).foregroundStyle(zone ?? Neon.textDim).frame(width: 24, alignment: .center)
+            LogoView(url: r.logo, fallback: r.short, size: max(18, min(28, rowH - 12)), sport: sport.hasTeams ? sport : nil, teamId: r.id)
             HStack(spacing: 5) {
-                Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(NF.body(16, .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(NF.body(16 * k, .bold)).lineLimit(1).minimumScaleFactor(0.75)
                 if fav { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Neon.cyan) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             ForEach(Array(r.values.prefix(cols).enumerated()), id: \.offset) { i, v in
-                Text(v).font(NF.label(14, i == 0 ? .heavy : .semibold))
+                Text(v).font(NF.label(14 * k, i == 0 ? .heavy : .semibold))
                     .foregroundStyle(i == 0 ? Color.white : Color.white.opacity(0.78))
                     .frame(width: w, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
             }
@@ -358,7 +395,7 @@ struct StandingsView: View {
         do {
             let g = try await ESPNService.shared.standings(requested)
             cache[requested] = g
-            if requested == sport { withAnimation(.easeInOut(duration: 0.25)) { groups = g; if !groups.indices.contains(groupIndex) { groupIndex = 0 } } }
+            if requested == sport { withAnimation(.snappy(duration: 0.2)) { groups = g; if !groups.indices.contains(groupIndex) { groupIndex = 0 } } }
         } catch {
             if requested == sport && groups.isEmpty { failed = true }
         }
@@ -390,7 +427,7 @@ struct NewsView: View {
                     TopBand(title: "News", subtitle: "Top stories · \(sport.title)") { EmptyView() } extra: {
                         SportPicker(selection: $sport, onChange: { s in
                             Sfx.play(.app); Haptic.tap(); previewOn = false; ex.close(animated: false)
-                            withAnimation(.easeInOut(duration: 0.25)) { articles = cache[s] ?? [] }
+                            withAnimation(.snappy(duration: 0.2)) { articles = cache[s] ?? [] }
                             Task { await load() }
                         }, inset: 0)
                     }
@@ -484,19 +521,27 @@ struct NewsView: View {
             .overlay(shape.strokeBorder(Color.white.opacity(0.16)))
     }
 
-    /// Jumbo photo tile: picture fills the card, headline sits on it.
+    /// Jumbo photo tile: the picture is pinned to the card's exact size, headline and badge sit inside it.
     private func storyTile(_ a: Article) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return Color.clear
-            .overlay { RemoteImage(url: a.image) }
-            .overlay { LinearGradient(colors: [.black.opacity(0.1), .black.opacity(0.88)], startPoint: .top, endPoint: .bottom) }
-            .overlay(alignment: .bottomLeading) {
-                Text(a.headline).font(NF.body(14, .heavy)).lineLimit(3).multilineTextAlignment(.leading).padding(10)
+        return GeometryReader { g in
+            ZStack(alignment: .bottomLeading) {
+                Neon.surfaceHigh
+                RemoteImage(url: a.image).frame(width: g.size.width, height: g.size.height).clipped()
+                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
+                Text(a.headline).font(NF.body(13.5, .heavy)).lineLimit(3).multilineTextAlignment(.leading)
+                    .minimumScaleFactor(0.85).padding(.horizontal, 10).padding(.bottom, 9)
+                    .frame(width: g.size.width, alignment: .leading)
+                if a.isVideo {
+                    Image(systemName: "play.fill").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        .frame(width: 24, height: 24).background(Neon.magenta.opacity(0.9), in: Circle())
+                        .position(x: g.size.width - 20, y: 20)
+                }
             }
-            .overlay(alignment: .topTrailing) { if a.isVideo { playBadge(24).padding(8) } }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
+            .frame(width: g.size.width, height: g.size.height)
+        }
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
     }
 
     private func compact(_ a: Article) -> some View {
@@ -520,7 +565,7 @@ struct NewsView: View {
         if articles.isEmpty { loading = true }
         let result = (try? await ESPNService.shared.news(requested)) ?? []
         if !result.isEmpty { cache[requested] = result }
-        if requested == sport && !result.isEmpty { withAnimation(.easeInOut(duration: 0.25)) { articles = result } }
+        if requested == sport && !result.isEmpty { withAnimation(.snappy(duration: 0.2)) { articles = result } }
         loading = false
         try? await Task.sleep(nanoseconds: 700_000_000)
         withAnimation(.easeIn(duration: 0.6)) { previewOn = !articles.isEmpty }
@@ -647,7 +692,7 @@ struct SearchView: View {
     private var modeSwitch: some View {
         HStack(spacing: 0) {
             ForEach(Array(["TEAMS", "PLAYERS"].enumerated()), id: \.offset) { i, title in
-                Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { mode = i; if i == 0, let f = sportFilter, !f.hasTeams { sportFilter = nil } } } label: {
+                Button { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { mode = i; if i == 0, let f = sportFilter, !f.hasTeams { sportFilter = nil } } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: i == 0 ? "shield.lefthalf.filled" : "person.fill").font(.system(size: 12, weight: .bold))
                         Text(title).font(NF.title(15, .heavy)).tracking(1)

@@ -13,7 +13,6 @@ struct ParlayView: View {
     @ObservedObject private var store = ParlayStore.shared
     @StateObject private var ex = ExpandController<ParlayPanel>()
     @State private var showBrowser = false
-    @State private var showAI = false
     @State private var seg = 0
     @Namespace private var segNS
     private let stakes: [Double] = [5, 10, 25, 50, 100]
@@ -24,10 +23,7 @@ struct ParlayView: View {
                 NeonBackground()
                 VStack(spacing: 12) {
                     TopBand(title: "Parlay", subtitle: "Kalshi prices · AI reality check") {
-                        HStack(spacing: 8) {
-                            BandButton(icon: AIService.hasKey ? "sparkles" : "key.fill", tint: AIService.hasKey ? Neon.cyan : Neon.gold) { showAI = true }
-                            BandButton(icon: "plus", filled: true) { Sfx.play(.whoosh); showBrowser = true }
-                        }
+                        BandButton(icon: "plus", filled: true) { Sfx.play(.whoosh); showBrowser = true }
                     }
                     .closesPanel(ex.isOpen) { ex.close() }
                     ExpandHost(ex: ex, title: { p in
@@ -42,7 +38,6 @@ struct ParlayView: View {
             }
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showBrowser) { MarketBrowserView() }
-            .sheet(isPresented: $showAI) { AIKeySheet() }
             .task(id: active) {
                 guard active else { return }
                 while !Task.isCancelled {
@@ -192,28 +187,6 @@ struct ParlayView: View {
     }
 
     // MARK: Pieces
-
-    private var header: some View {
-        HStack(alignment: .center) {
-            ScreenTitle(title: "Parlay", subtitle: "Kalshi prices · AI reality check")
-            Spacer(minLength: 0)
-            Button { Sfx.play(.whoosh); Haptic.tap(); showBrowser = true } label: {
-                Image(systemName: "plus").font(.system(size: 16, weight: .heavy)).foregroundStyle(Neon.black)
-                    .frame(width: 42, height: 42).background(Neon.gradient, in: Circle())
-                    .shadow(color: Neon.cyan.opacity(0.3), radius: 8)
-            }
-            .buttonStyle(PressStyle())
-            Button { Haptic.tap(); showAI = true } label: {
-                Image(systemName: AIService.hasKey ? "sparkles" : "key.fill")
-                    .font(.system(size: 16, weight: .bold)).foregroundStyle(AIService.hasKey ? Neon.cyan : Neon.gold)
-                    .frame(width: 42, height: 42)
-                    .background(Color.white.opacity(0.08), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14)))
-            }
-            .buttonStyle(PressStyle())
-        }
-        .padding(.horizontal, 20)
-    }
 
     private var addButton: some View {
         Button { Sfx.play(.whoosh); Haptic.tap(); showBrowser = true } label: {
@@ -471,9 +444,6 @@ struct ParlayView: View {
                 Divider().overlay(Color.white.opacity(0.12))
                 Label("AI", systemImage: "sparkles").font(NF.label(11, .heavy)).foregroundStyle(Neon.cyan)
                 Text(ai).font(NF.body(14, .medium)).foregroundStyle(.white.opacity(0.92)).fixedSize(horizontal: false, vertical: true)
-            } else if !AIService.hasKey {
-                Text("Add an AI key (top right) for automatic AI commentary as the games play.")
-                    .font(NF.label(12, .medium)).foregroundStyle(Neon.textFaint)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -504,7 +474,7 @@ struct ParlayView: View {
             }
             Button {
                 Haptic.tap()
-                if AIService.hasKey { Task { await store.runAnalysis() } } else { showAI = true }
+                Task { await store.runAnalysis() }
             } label: {
                 HStack(spacing: 8) {
                     if store.analyzing { ProgressView().tint(Neon.black) } else { Image(systemName: "sparkles") }
@@ -535,69 +505,3 @@ struct ParlayView: View {
     }
 }
 
-// MARK: - AI key
-
-struct AIKeyCard: View {
-    @State private var text = ""
-    @State private var saved = !(Secrets.get(AIService.keyName) ?? "").isEmpty
-    @AppStorage("aiAutoLive") private var autoLive = true
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(text: "AI analyst")
-            Label(AIService.hasKey ? "Claude is connected" : "No AI key", systemImage: AIService.hasKey ? "checkmark.seal.fill" : "key.fill")
-                .font(NF.label(14, .heavy)).foregroundStyle(AIService.hasKey ? Neon.win : Neon.gold)
-            Text("The parlay analyst runs on Claude. A key is already built into this app. You can paste a different Anthropic key below to override it. It stays on this device and is sent only to Anthropic.")
-                .font(NF.label(12, .medium)).foregroundStyle(Neon.textDim).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                SecureField(saved ? "Custom key saved · paste a new one to replace" : "sk-ant-…", text: $text)
-                    .font(NF.body(15)).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button {
-                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !t.isEmpty else { return }
-                    Secrets.set(t, for: AIService.keyName); text = ""; saved = true; Haptic.success()
-                } label: {
-                    Text("SAVE").font(NF.title(15, .heavy)).tracking(1).foregroundStyle(Neon.black)
-                        .padding(.horizontal, 12).padding(.vertical, 6).background(Neon.cyan, in: Capsule())
-                }
-                .buttonStyle(PressStyle())
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            Toggle(isOn: $autoLive) {
-                Text("Auto-update live legs with AI").font(NF.body(14, .semibold))
-            }.tint(Neon.cyan)
-            if saved {
-                Button(role: .destructive) { Secrets.set("", for: AIService.keyName); saved = false } label: {
-                    Text("Remove custom key").font(NF.label(13, .heavy)).foregroundStyle(Neon.loss)
-                }
-            }
-        }
-        .neonCard()
-    }
-}
-
-struct AIKeySheet: View {
-    @Environment(\.dismiss) private var dismiss
-    var body: some View {
-        ZStack {
-            NeonBackground()
-            ScrollView {
-                VStack(spacing: 16) {
-                    HStack {
-                        ScreenTitle(eyebrow: "Parlay", title: "AI setup")
-                        Spacer()
-                        Button { dismiss() } label: {
-                            Image(systemName: "xmark").font(.system(size: 14, weight: .heavy))
-                                .frame(width: 38, height: 38).background(Color.white.opacity(0.1), in: Circle())
-                        }.buttonStyle(PressStyle())
-                    }
-                    AIKeyCard()
-                }
-                .padding(16)
-            }
-        }
-        .preferredColorScheme(.dark)
-        .scrollIndicators(.hidden)
-    }
-}

@@ -6,14 +6,11 @@ struct SlipSheet: View {
     @ObservedObject private var store = ParlayStore.shared
     var onDone: () -> Void = {}
 
-    private let glassBlue = Color(red: 0.16, green: 0.45, blue: 1.0)
+    private let glassBlue = Color.white
 
     var body: some View {
         ZStack {
-            LinearGradient(colors: [Color(red: 0.05, green: 0.16, blue: 0.42), Color(red: 0.02, green: 0.06, blue: 0.2), Neon.black],
-                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-            Circle().fill(glassBlue.opacity(0.35)).frame(width: 320).blur(radius: 90).offset(x: -110, y: -260)
-            Circle().fill(Neon.violet.opacity(0.25)).frame(width: 260).blur(radius: 80).offset(x: 140, y: 40)
+            Neon.black.ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 14) {
                     header
@@ -24,9 +21,9 @@ struct SlipSheet: View {
                     Button { Haptic.success(); dismiss(); onDone() } label: {
                         Text("OPEN FULL SLIP").font(NF.title(19, .heavy)).tracking(1.4).foregroundStyle(.white)
                             .frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(glassBlue.opacity(0.85), in: Capsule())
+                            .background(Color.white.opacity(0.14), in: Capsule())
                             .overlay(Capsule().strokeBorder(Color.white.opacity(0.35)))
-                            .shadow(color: glassBlue.opacity(0.5), radius: 16, y: 6)
+                            
                     }
                     .buttonStyle(PressStyle())
                 }
@@ -39,25 +36,25 @@ struct SlipSheet: View {
         .presentationDetents([.fraction(0.62), .large])
         .presentationDragIndicator(.visible)
         .presentationCornerRadius(34)
-        .presentationBackground(.ultraThinMaterial)
+        .presentationBackground(Neon.black)
     }
 
     private func glass<V: View>(_ v: V, radius: CGFloat = 24) -> some View {
         v.background {
             ZStack {
                 RoundedRectangle(cornerRadius: radius, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(LinearGradient(colors: [glassBlue.opacity(0.28), glassBlue.opacity(0.06)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(LinearGradient(colors: [Color.white.opacity(0.09), Color.white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
         .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
             .strokeBorder(LinearGradient(colors: [Color.white.opacity(0.5), Color.white.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-        .shadow(color: glassBlue.opacity(0.25), radius: 18, y: 8)
+        
     }
 
     private var header: some View {
         HStack {
             VStack(alignment: .leading, spacing: 0) {
-                Text("YOUR SLIP").font(NF.label(11, .heavy)).tracking(3).foregroundStyle(Color(red: 0.55, green: 0.8, blue: 1))
+                Text("YOUR SLIP").font(NF.label(11, .heavy)).tracking(3).foregroundStyle(Neon.textDim)
                 Text("\(store.legs.count) \(store.legs.count == 1 ? "PICK" : "PICKS")").font(NF.title(40, .black)).tracking(1)
             }
             Spacer()
@@ -76,7 +73,7 @@ struct SlipSheet: View {
         return glass(HStack(spacing: 16) {
             ZStack {
                 Circle().stroke(Color.white.opacity(0.15), lineWidth: 9)
-                Circle().trim(from: 0, to: max(0.02, c)).stroke(LinearGradient(colors: [Color(red: 0.5, green: 0.85, blue: 1), glassBlue], startPoint: .top, endPoint: .bottom),
+                Circle().trim(from: 0, to: max(0.02, c)).stroke(LinearGradient(colors: [Color.white.opacity(0.95), Color.white.opacity(0.6)], startPoint: .top, endPoint: .bottom),
                                                               style: StrokeStyle(lineWidth: 9, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 VStack(spacing: -4) {
@@ -88,8 +85,8 @@ struct SlipSheet: View {
             VStack(spacing: 8) {
                 row("Stake", store.money(store.stake))
                 row("Pays", store.money(store.payout))
-                row("Profit", store.money(store.payout - store.stake), color: Color(red: 0.45, green: 1, blue: 0.7))
-                row("Exp. value", store.money(store.expectedValue), color: store.expectedValue >= 0 ? Color(red: 0.45, green: 1, blue: 0.7) : Neon.loss)
+                row("Profit", store.money(store.payout - store.stake), color: Neon.win)
+                row("Exp. value", store.money(store.expectedValue), color: store.expectedValue >= 0 ? Neon.win : Neon.loss)
             }
         }
         .padding(16))
@@ -134,7 +131,7 @@ struct SlipSheet: View {
                 if let w = l.won { chip("RESULT", w ? "WON" : "LOST") }
             }
             if isProp, let sp = l.sportEnum, l.yes { LegForm(name: split[0], sport: sp, ticker: l.ticker, label: split[1]) }
-            PickInsightView(leg: l, accent: Color(red: 0.45, green: 0.78, blue: 1))
+            PickInsightView(leg: l, accent: Color.white)
         }
         .padding(14))
     }
@@ -182,7 +179,7 @@ struct LegForm: View {
                 let hits = games.filter { $0.1 >= l }.count
                 VStack(spacing: 6) {
                     HStack {
-                        Text("LAST 5").font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Color(red: 0.55, green: 0.8, blue: 1))
+                        Text("LAST 5").font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim)
                         Spacer()
                         Text("\(hits)/\(games.count) cleared").font(NF.title(14, .heavy)).foregroundStyle(hits >= 3 ? Neon.win : Neon.loss)
                     }
@@ -193,7 +190,7 @@ struct LegForm: View {
                             VStack(spacing: 2) {
                                 Text(g.1 == g.1.rounded() ? String(Int(g.1)) : String(format: "%.1f", g.1)).font(NF.label(11, .heavy))
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(ok ? Color(red: 0.4, green: 0.8, blue: 1) : Neon.magenta.opacity(0.7))
+                                    .fill(ok ? Neon.win : Neon.magenta.opacity(0.7))
                                     .frame(height: max(6, 38 * CGFloat(g.1 / max(top, 1))))
                                 Text(g.0).font(NF.label(9, .heavy)).foregroundStyle(.white.opacity(0.6)).lineLimit(1).minimumScaleFactor(0.6)
                             }

@@ -50,11 +50,11 @@ final class ExpandController<Item: Equatable>: ObservableObject {
         expanded = false; showContent = false
         AmbientPlayer.shared.setActive(false)
         DispatchQueue.main.async {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { self.expanded = true }
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { self.expanded = true }
         }
         // heavy content only appears once the card has finished growing
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
-            if self.item != nil && self.expanded { withAnimation(.easeOut(duration: 0.22)) { self.showContent = true } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+            if self.item != nil && self.expanded { withAnimation(.easeOut(duration: 0.16)) { self.showContent = true } }
         }
     }
 
@@ -64,11 +64,11 @@ final class ExpandController<Item: Equatable>: ObservableObject {
         guard item != nil else { return }
         if !animated { item = nil; expanded = false; showContent = false; resume(); return }
         Haptic.tap()
-        withAnimation(.easeIn(duration: 0.12)) { showContent = false }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { self.expanded = false }
+        withAnimation(.easeIn(duration: 0.08)) { showContent = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) {
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.9)) { self.expanded = false }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.38) {
             if !self.expanded { self.item = nil; self.resume() }
         }
     }
@@ -90,7 +90,7 @@ struct ExpandHost<Item: Equatable, Content: View, Detail: View>: View {
         ZStack {
             content()
                 .opacity(ex.isOpen ? (ex.expanded ? 0 : 1) : 1)
-                .animation(.easeInOut(duration: 0.25), value: ex.expanded)
+                .animation(.easeInOut(duration: 0.16), value: ex.expanded)
                 .allowsHitTesting(!ex.isOpen)
             if ex.item != nil {
                 Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { ex.close() }
@@ -131,7 +131,7 @@ struct ExpandHost<Item: Equatable, Content: View, Detail: View>: View {
                     else { Spacer(minLength: 0) }
                 }
                 .opacity(ex.expanded ? 1 : 0)
-                .animation(.easeOut(duration: 0.2), value: ex.expanded)
+                .animation(.easeOut(duration: 0.14), value: ex.expanded)
             }
             .frame(width: r.width, height: r.height)
             .clipShape(shape)

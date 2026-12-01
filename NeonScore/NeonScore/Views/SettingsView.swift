@@ -37,8 +37,6 @@ struct SettingsView: View {
                         }
                         .neonCard()
 
-                        AIKeyCard()
-
                         VStack(alignment: .leading, spacing: 12) {
                             SectionTitle(text: "Sound check")
                             ScrollView(.horizontal, showsIndicators: false) {

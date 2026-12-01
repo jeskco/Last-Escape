@@ -457,7 +457,7 @@ struct AppearModifier: ViewModifier {
             .offset(y: shown ? 0 : 14)
             .scaleEffect(shown ? 1 : 0.985, anchor: .top)
             .onAppear {
-                withAnimation(.spring(response: 0.5, dampingFraction: 0.82).delay(Double(min(index, 10)) * 0.045)) { shown = true }
+                withAnimation(.spring(response: 0.34, dampingFraction: 0.86).delay(Double(min(index, 10)) * 0.03)) { shown = true }
             }
     }
 }
@@ -482,7 +482,7 @@ struct RiseInModifier: ViewModifier {
             .opacity(shown ? 1 : 0)
             .offset(y: shown ? 0 : 10)
             .scaleEffect(shown ? 1 : 0.97)
-            .onAppear { withAnimation(.easeOut(duration: 0.42).delay(0.05 + Double(min(index, 9)) * 0.045)) { shown = true } }
+            .onAppear { withAnimation(.spring(response: 0.34, dampingFraction: 0.86).delay(0.02 + Double(min(index, 9)) * 0.028)) { shown = true } }
     }
 }
 extension View { func riseIn(_ i: Int = 0) -> some View { modifier(RiseInModifier(index: i)) } }

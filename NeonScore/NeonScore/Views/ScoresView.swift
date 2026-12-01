@@ -122,7 +122,7 @@ struct ScoresView: View {
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
             if liveCount > 0 {
-                Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { filter = filter == .live ? .all : .live } } label: {
+                Button { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { filter = filter == .live ? .all : .live } } label: {
                     HStack(spacing: 5) {
                         Circle().fill(Neon.loss).frame(width: 7, height: 7)
                         Text("\(liveCount) LIVE").font(NF.title(15, .heavy)).tracking(0.8)
@@ -136,7 +136,7 @@ struct ScoresView: View {
             }
             Menu {
                 ForEach(ScoreFilter.allCases) { f in
-                    Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { filter = f } } label: {
+                    Button { Haptic.tap(); withAnimation(.snappy(duration: 0.2)) { filter = f } } label: {
                         Label("\(f.rawValue)  ·  \(matches(for: f).count)", systemImage: filter == f ? "checkmark" : "circle")
                     }
                 }
@@ -186,7 +186,7 @@ struct ScoresView: View {
                 .transition(.opacity)
             }
             .padding(.horizontal, 16)
-            .animation(.easeInOut(duration: 0.28), value: gridKey)
+            .animation(.snappy(duration: 0.22), value: gridKey)
         }
     }
 
