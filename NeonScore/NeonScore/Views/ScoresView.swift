@@ -10,6 +10,7 @@ struct ScoresView: View {
     @State private var filter: ScoreFilter = .all
     @State private var showSettings = false
     @State private var showCalendar = false
+    @State private var featuredID: String?
 
     private func matches(for f: ScoreFilter) -> [Match] {
         switch f {
@@ -135,7 +136,6 @@ struct ScoresView: View {
             .foregroundStyle(.white)
             .background(.ultraThinMaterial, in: Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
-            Spacer(minLength: 0)
             if liveCount > 0 {
                 Button { Haptic.tap(); withAnimation(.easeInOut(duration: 0.25)) { filter = filter == .live ? .all : .live } } label: {
                     HStack(spacing: 5) {
@@ -165,6 +165,7 @@ struct ScoresView: View {
                 .background(filter == .all ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(Neon.cyan), in: Capsule())
                 .overlay(Capsule().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
             }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
     }
@@ -172,24 +173,33 @@ struct ScoresView: View {
     // MARK: Featured: slim cards, the next one peeks in
 
     private var featuredSection: some View {
-        Group {
+        VStack(spacing: 6) {
             if featured.count == 1, let m = featured.first {
                 NavigationLink(value: m) { FeaturedCard(match: m) }
                     .buttonStyle(PressStyle())
                     .padding(.horizontal, 16)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 0) {
                         ForEach(featured) { m in
                             NavigationLink(value: m) { FeaturedCard(match: m) }
                                 .buttonStyle(PressStyle())
-                                .containerRelativeFrame(.horizontal) { w, _ in w * 0.86 }
+                                .padding(.horizontal, 16)
+                                .containerRelativeFrame(.horizontal)
+                                .id(m.id)
                         }
                     }
                     .scrollTargetLayout()
                 }
-                .contentMargins(.horizontal, 16, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
+                .scrollTargetBehavior(.paging)
+                .scrollPosition(id: $featuredID)
+                HStack(spacing: 5) {
+                    ForEach(featured) { m in
+                        Capsule().fill(m.id == (featuredID ?? featured.first?.id) ? Neon.cyan : Color.white.opacity(0.22))
+                            .frame(width: m.id == (featuredID ?? featured.first?.id) ? 16 : 5, height: 4)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: featuredID)
             }
         }
     }

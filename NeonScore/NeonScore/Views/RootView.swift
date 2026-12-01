@@ -37,6 +37,7 @@ struct RootView: View {
     }
 }
 
+/// Docked tab bar: full width, sits on the bottom edge. A beam of light marks the active tab.
 struct FloatingTabBar: View {
     let tab: Int
     let items: [(String, String)]
@@ -44,84 +45,106 @@ struct FloatingTabBar: View {
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(0..<items.count, id: \.self) { i in
                 let on = tab == i
                 Button {
                     if tab != i { Sfx.play(.app); Haptic.tap(); onSelect(i) }
                 } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: items[i].1).font(.system(size: 17, weight: .bold))
+                    VStack(spacing: 4) {
+                        Image(systemName: items[i].1).font(.system(size: 18, weight: .semibold))
                             .symbolEffect(.bounce, value: on)
-                        Text(items[i].0.uppercased()).font(NF.label(9.5, .heavy)).tracking(0.5).lineLimit(1).minimumScaleFactor(0.8)
+                            .shadow(color: on ? Neon.cyan.opacity(0.9) : .clear, radius: 7)
+                        Text(items[i].0.uppercased()).font(NF.label(9, .heavy)).tracking(1.1).lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.55))
-                    .frame(maxWidth: .infinity).padding(.vertical, 8)
-                    .background {
+                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.45))
+                    .frame(maxWidth: .infinity).padding(.top, 11).padding(.bottom, 6)
+                    .background(alignment: .top) {
                         if on {
-                            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.10))
-                                .matchedGeometryEffect(id: "tabPill", in: ns)
+                            ZStack(alignment: .top) {
+                                // light cone falling from the top edge onto the active tab
+                                LinearGradient(colors: [Neon.cyan.opacity(0.30), .clear], startPoint: .top, endPoint: .bottom)
+                                    .mask(Trapezoid())
+                                Capsule().fill(Neon.cyan).frame(width: 30, height: 3)
+                                    .shadow(color: Neon.cyan, radius: 6)
+                            }
+                            .matchedGeometryEffect(id: "tabBeam", in: ns)
                         }
                     }
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(6)
+        .padding(.horizontal, 6)
         .background {
-            ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(.ultraThinMaterial)
-                RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Neon.black.opacity(0.55))
+            ZStack(alignment: .top) {
+                Rectangle().fill(.ultraThinMaterial)
+                Rectangle().fill(Neon.black.opacity(0.72))
+                LinearGradient(colors: [.clear, Neon.cyan.opacity(0.9), Neon.magenta.opacity(0.8), .clear],
+                               startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 1)
             }
+            .ignoresSafeArea(edges: .bottom)
         }
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
-        .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
-        .padding(.horizontal, 12).padding(.bottom, 4)
+        .animation(.spring(response: 0.36, dampingFraction: 0.82), value: tab)
     }
 }
 
+private struct Trapezoid: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX - 16, y: 0)); p.addLine(to: CGPoint(x: r.midX + 16, y: 0))
+        p.addLine(to: CGPoint(x: r.maxX - 6, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX + 6, y: r.maxY))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Sport navigation: bare glass logos on a hairline, a glowing marker slides under the active one. Not buttons-in-boxes.
 struct SportPicker: View {
     @Binding var selection: Sport
     var onChange: (Sport) -> Void
     @Namespace private var ns
 
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(Sport.allCases) { sport in
-                let on = selection == sport
-                Button {
-                    selection = sport
-                    onChange(sport)
-                } label: {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ForEach(Sport.allCases) { sport in
+                    let on = selection == sport
                     LeagueLogo(sport: sport, tint: on ? Neon.cyan : .white)
-                        .padding(.horizontal, 8).padding(.vertical, 7)
-                        .frame(maxWidth: .infinity).frame(height: 58)
-                        .background { glass(on: on) }
-                        .opacity(on ? 1 : 0.9)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity).frame(height: 46)
+                        .scaleEffect(on ? 1.12 : 0.92)
+                        .opacity(on ? 1 : 0.55)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard selection != sport else { return }
+                            selection = sport
+                            onChange(sport)
+                        }
+                        .accessibilityLabel(sport.fullName)
+                        .accessibilityAddTraits(.isButton)
                 }
-                .buttonStyle(PressStyle())
-                .accessibilityLabel(sport.fullName)
             }
+            ZStack {
+                Rectangle().fill(Color.white.opacity(0.10)).frame(height: 1)
+                HStack(spacing: 0) {
+                    ForEach(Sport.allCases) { sport in
+                        ZStack {
+                            if selection == sport {
+                                Capsule().fill(Neon.cyan).frame(width: 34, height: 3)
+                                    .shadow(color: Neon.cyan, radius: 6)
+                                    .matchedGeometryEffect(id: "sportMarker", in: ns)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .frame(height: 3)
         }
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
         .padding(.horizontal, 16)
-    }
-
-    /// Frosted "liquid glass" tile: blur, soft inner light, hairline edge; cyan glow when selected.
-    private func glass(on: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        return ZStack {
-            shape.fill(.ultraThinMaterial)
-            shape.fill(LinearGradient(colors: [Color.white.opacity(on ? 0.16 : 0.10), Color.white.opacity(0.02)], startPoint: .top, endPoint: .bottom))
-            if on {
-                shape.fill(Neon.cyan.opacity(0.14))
-                    .matchedGeometryEffect(id: "sportGlass", in: ns)
-            }
-            shape.strokeBorder(LinearGradient(colors: [Color.white.opacity(on ? 0.7 : 0.38), Color.white.opacity(0.04)],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-            if on { shape.strokeBorder(Neon.cyan.opacity(0.75), lineWidth: 1.3).matchedGeometryEffect(id: "sportEdge", in: ns) }
-        }
-        .shadow(color: on ? Neon.cyan.opacity(0.35) : .clear, radius: 10)
     }
 }
 
