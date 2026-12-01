@@ -9,6 +9,7 @@ enum DetailTab: String, CaseIterable, Identifiable {
 struct MatchDetailView: View {
     @EnvironmentObject var store: AppStore
     let initialMatch: Match
+    var embedded = false
     @State private var live: Match?
     @State private var detail: MatchDetail?
     @State private var tab: DetailTab = .overview
@@ -18,8 +19,9 @@ struct MatchDetailView: View {
     @Namespace private var tabNS
     private var match: Match { live ?? initialMatch }
 
-    init(match: Match) {
+    init(match: Match, embedded: Bool = false) {
         self.initialMatch = match
+        self.embedded = embedded
     }
 
     private var awayColor: Color { Color.team(match.away.colorHex, fallback: Neon.cyan) }
@@ -27,7 +29,7 @@ struct MatchDetailView: View {
 
     var body: some View {
         ZStack {
-            NeonBackground(sport: match.sport)
+            if !embedded { NeonBackground(sport: match.sport) }
             ScrollView {
                 VStack(spacing: 18) {
                     MatchHero(match: match)
@@ -51,20 +53,20 @@ struct MatchDetailView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }
-            .contentMargins(.bottom, 100, for: .scrollContent)
+            .contentMargins(.bottom, embedded ? 16 : 100, for: .scrollContent)
             .refreshable { await load() }
         }
-        .navigationTitle(match.group)
+        .navigationTitle(embedded ? "" : match.group)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
+            if !embedded { ToolbarItem(placement: .topBarTrailing) {
                 HStack(spacing: 14) {
                     ShareLink(item: shareText) { Image(systemName: "square.and.arrow.up").foregroundStyle(Neon.cyan) }
                     Button { store.toggle(match) } label: {
                         Image(systemName: store.isFavorite(match) ? "star.fill" : "star").foregroundStyle(Neon.magenta)
                     }
                 }
-            }
+            } }
         }
         .task {
             await load()
