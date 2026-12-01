@@ -89,7 +89,107 @@ struct ESPNService {
         d.overUnder = pick["overUnder"].string
         d.venue = json["gameInfo"]["venue"]["fullName"].string
         d.attendance = json["gameInfo"]["attendance"].string
+
+        // Win probability (home team's chance after each play), thinned to at most ~120 points.
+        var wp = json["winprobability"].array.compactMap { $0["homeWinPercentage"].double }
+        if let top = wp.max(), top > 1.0 { wp = wp.map { $0 / 100 } }
+        if wp.count > 120 {
+            let step = Double(wp.count) / 120
+            wp = (0..<120).map { wp[min(wp.count - 1, Int(Double($0) * step))] }
+        }
+        d.winProb = wp
+
+        // Top performers, aligned by category so both teams share one row.
+        var order: [String] = []
+        var labels: [String: String] = [:]
+        var byTeam: [String: [String: LeaderStat]] = [:]
+        for t in json["leaders"].array {
+            let tid = t["team"]["id"].string ?? ""
+            for cat in t["leaders"].array {
+                let key = cat["name"].string ?? cat["displayName"].string ?? ""
+                let item = cat["leaders"][0]
+                let who = item["athlete"]
+                guard !key.isEmpty, let nm = who["displayName"].string ?? who["shortName"].string,
+                      let value = item["displayValue"].string else { continue }
+                if !order.contains(key) { order.append(key); labels[key] = cat["displayName"].string ?? key }
+                let shot = who["headshot"]
+                byTeam[tid, default: [:]][key] = LeaderStat(label: labels[key] ?? key, name: nm, value: value,
+                                                            headshot: shot.url ?? shot["href"].url,
+                                                            position: who["position"]["abbreviation"].string)
+            }
+        }
+        d.leaders = order.map { LeaderRow(id: $0, label: labels[$0] ?? $0, away: byTeam[match.away.id]?[$0], home: byTeam[match.home.id]?[$0]) }
+
+        d.injuries = json["injuries"].array.compactMap { g in
+            let items: [InjuryItem] = Array(g["injuries"].array.prefix(8)).map { i in
+                InjuryItem(name: i["athlete"]["displayName"].string ?? "—",
+                           pos: i["athlete"]["position"]["abbreviation"].string ?? "",
+                           status: i["status"].string ?? i["type"]["description"].string ?? "",
+                           note: i["details"]["type"].string ?? i["shortComment"].string ?? "")
+            }
+            guard !items.isEmpty else { return nil }
+            return InjuryGroup(id: g["team"]["id"].string ?? UUID().uuidString,
+                               team: g["team"]["abbreviation"].string ?? g["team"]["displayName"].string ?? "", items: items)
+        }
+
+        d.form = json["lastFiveGames"].array.compactMap { g in
+            let results: [FormResult] = g["events"].array.map { e in
+                let text = [e["atVs"].string, e["opponent"]["abbreviation"].string, e["score"].string]
+                    .compactMap { $0 }.joined(separator: " ")
+                return FormResult(result: e["gameResult"].string ?? "", text: text)
+            }
+            guard !results.isEmpty else { return nil }
+            return FormGroup(id: g["team"]["id"].string ?? UUID().uuidString,
+                             team: g["team"]["abbreviation"].string ?? g["team"]["displayName"].string ?? "", results: results)
+        }
+
+        d.series = json["seasonseries"][0]["summary"].string
+        d.recapTitle = json["article"]["headline"].string
+        d.recapText = json["article"]["description"].string
         return d
+    }
+
+    // MARK: Team pages
+
+    func teamPage(_ team: TeamInfo) async throws -> TeamPage {
+        var page = TeamPage()
+        let info = try await fetch("\(base)/site/v2/sports/\(team.sport.path)/teams/\(team.teamId)")
+        let t = info["team"]
+        page.name = t["displayName"].string ?? team.name
+        page.record = t["record"]["items"][0]["summary"].string ?? ""
+        page.standing = t["standingSummary"].string ?? ""
+        page.venue = t["franchise"]["venue"]["fullName"].string ?? ""
+        page.colorHex = t["color"].string
+
+        if let sched = try? await fetch("\(base)/site/v2/sports/\(team.sport.path)/teams/\(team.teamId)/schedule") {
+            for event in sched["events"].array {
+                if let m = MatchParser.parse(comp: event["competitions"][0], event: event, sport: team.sport, group: "Schedule") {
+                    page.games.append(m)
+                }
+            }
+        }
+
+        if let roster = try? await fetch("\(base)/site/v2/sports/\(team.sport.path)/teams/\(team.teamId)/roster") {
+            func player(_ a: JSON) -> RosterPlayer? {
+                guard let name = a["displayName"].string ?? a["fullName"].string else { return nil }
+                let bits = [a["displayHeight"].string, a["displayWeight"].string, a["age"].string.map { "\($0) yrs" }].compactMap { $0 }
+                let shot = a["headshot"]
+                return RosterPlayer(id: a["id"].string ?? name, name: name, jersey: a["jersey"].string ?? "",
+                                    pos: a["position"]["abbreviation"].string ?? "",
+                                    headshot: shot.url ?? shot["href"].url, detail: bits.joined(separator: " · "))
+            }
+            let entries = roster["athletes"].array
+            if entries.first?["items"].exists == true {
+                for group in entries {
+                    let players = group["items"].array.compactMap { player($0) }
+                    if !players.isEmpty { page.roster.append(RosterGroup(title: (group["position"].string ?? "Players").capitalized, players: players)) }
+                }
+            } else {
+                let players = entries.compactMap { player($0) }
+                if !players.isEmpty { page.roster.append(RosterGroup(title: "Roster", players: players)) }
+            }
+        }
+        return page
     }
 
     func standings(_ sport: Sport) async throws -> [StandingGroup] {

@@ -22,13 +22,32 @@ targets:
         LSApplicationCategoryType: public.app-category.sports
         NSSupportsLiveActivities: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIAppFonts:
+          - Barlow-Black.ttf
+          - Barlow-Bold.ttf
+          - Barlow-ExtraBold.ttf
+          - Barlow-Medium.ttf
+          - Barlow-Regular.ttf
+          - Barlow-SemiBold.ttf
+          - BarlowCondensed-Black.ttf
+          - BarlowCondensed-Bold.ttf
+          - BarlowCondensed-ExtraBold.ttf
+          - BarlowCondensed-Medium.ttf
+          - BarlowCondensed-Regular.ttf
+          - BarlowCondensed-SemiBold.ttf
+          - BarlowSemiCondensed-Black.ttf
+          - BarlowSemiCondensed-Bold.ttf
+          - BarlowSemiCondensed-ExtraBold.ttf
+          - BarlowSemiCondensed-Medium.ttf
+          - BarlowSemiCondensed-Regular.ttf
+          - BarlowSemiCondensed-SemiBold.ttf
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.jesk.neonscore.refresh]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jesk.neonscore
         PRODUCT_NAME: NeonScore
-        MARKETING_VERSION: "1.0.0"
+        MARKETING_VERSION: "2.0.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         DEVELOPMENT_TEAM: ""

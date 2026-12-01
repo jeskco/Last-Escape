@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// Big condensed screen title used at the top of every tab.
+struct ScreenHeader: View {
+    let title: String
+    var subtitle: String? = nil
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title.uppercased()).font(NF.display(40, .black)).tracking(2).foregroundStyle(Neon.gradient)
+                if let subtitle { Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim) }
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 20)
+    }
+}
+
 // MARK: Favorites
 struct FavoritesView: View {
     @EnvironmentObject var store: AppStore
@@ -7,39 +23,89 @@ struct FavoritesView: View {
     @State private var games: [Match] = []
     @State private var loading = false
 
+    private var followedTeams: [TeamInfo] {
+        store.favoriteTeams.compactMap { store.teamDirectory[$0] }.sorted { $0.name < $1.name }
+    }
+    private var liveGames: [Match] { games.filter { $0.state == .live } }
+    private var upcomingGames: [Match] { games.filter { $0.state == .upcoming } }
+    private var finishedGames: [Match] { games.filter { $0.state == .finished } }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 NeonBackground()
                 ScrollView {
-                    VStack(spacing: 10) {
+                    VStack(spacing: 18) {
+                        ScreenHeader(title: "Favorites", subtitle: "\(store.favoriteTeams.count) teams · \(store.favoriteMatches.count) starred games")
                         if store.favoriteTeams.isEmpty && store.favoriteMatches.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "star").font(.system(size: 40)).foregroundStyle(Neon.magenta)
+                            VStack(spacing: 12) {
+                                Image(systemName: "star.circle.fill").font(.system(size: 54)).foregroundStyle(Neon.gradientDiag)
                                 Text("Star games or follow teams in Search\nand they show up here.")
-                                    .multilineTextAlignment(.center).foregroundStyle(Neon.textDim)
-                            }.padding(.top, 80)
-                        } else if loading && games.isEmpty {
-                            ProgressView().tint(Neon.cyan).padding(.top, 60)
+                                    .font(NF.body(16)).multilineTextAlignment(.center).foregroundStyle(Neon.textDim)
+                            }.padding(.top, 70)
                         } else {
+                            if !followedTeams.isEmpty { teamsRow }
                             if !live.status.isEmpty {
                                 Label(live.status, systemImage: "rectangle.badge.person.crop")
-                                    .font(.footnote).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, alignment: .leading)
+                                    .font(NF.label(13, .semibold)).foregroundStyle(Neon.textDim)
+                                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
                             }
-                            SectionTitle(text: "Today & starred")
-                            ForEach(games) { m in
-                                NavigationLink(value: m) { MatchRow(match: m) }.buttonStyle(.plain)
+                            if loading && games.isEmpty {
+                                ProgressView().tint(Neon.cyan).padding(.top, 40)
+                            } else {
+                                section("Live now", liveGames)
+                                section("Coming up", upcomingGames)
+                                section("Final", finishedGames)
+                                if games.isEmpty {
+                                    Text("None of your favorites play today.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 30)
+                                }
                             }
-                            if games.isEmpty { Text("None of your favorites play today.").foregroundStyle(Neon.textDim).padding(.top, 30) }
                         }
                     }
-                    .padding(16)
+                    .padding(.vertical, 10).padding(.bottom, 24)
                 }
                 .refreshable { await reload() }
             }
-            .navigationTitle("Favorites")
+            .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
+            .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .task { await store.loadTeamDirectory() }
             .task(id: store.favoriteTeams.count + store.favoriteMatches.count) { await reload() }
+        }
+    }
+
+    private var teamsRow: some View {
+        VStack(spacing: 10) {
+            SectionTitle(text: "Following").padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(followedTeams) { t in
+                        NavigationLink(value: t) {
+                            VStack(spacing: 6) {
+                                LogoView(url: t.logo, fallback: t.short, size: 52, sport: t.sport, teamId: t.teamId)
+                                    .padding(10)
+                                    .background(Color.white.opacity(0.07), in: Circle())
+                                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14)))
+                                Text(t.short).font(NF.label(12, .heavy)).foregroundStyle(Neon.textDim)
+                            }
+                        }
+                        .buttonStyle(PressStyle())
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
+    @ViewBuilder private func section(_ title: String, _ list: [Match]) -> some View {
+        if !list.isEmpty {
+            VStack(spacing: 10) {
+                SectionTitle(text: title, trailing: "\(list.count)")
+                ForEach(list) { m in
+                    NavigationLink(value: m) { MatchRow(match: m) }.buttonStyle(PressStyle())
+                }
+            }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -60,6 +126,7 @@ struct FavoritesView: View {
 
 // MARK: Standings
 struct StandingsView: View {
+    @EnvironmentObject var store: AppStore
     @State private var sport: Sport = .nba
     @State private var groups: [StandingGroup] = []
     @State private var loading = true
@@ -68,47 +135,78 @@ struct StandingsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                NeonBackground()
+                NeonBackground(sport: sport)
                 ScrollView {
-                    VStack(spacing: 14) {
-                        SportPicker(selection: $sport) { _ in Task { await load() } }
+                    VStack(spacing: 18) {
+                        ScreenHeader(title: "Standings", subtitle: sport.fullName)
+                        SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
                         if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
                         else if groups.isEmpty {
                             Text(failed ? "Couldn't load standings." : "No standings available.")
-                                .foregroundStyle(Neon.textDim).padding(.top, 50)
+                                .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50)
                         }
-                        ForEach(groups) { g in
-                            VStack(alignment: .leading, spacing: 8) {
-                                SectionTitle(text: g.name)
-                                HStack {
-                                    Text("#").frame(width: 24, alignment: .leading)
-                                    Text(sport.isTennis ? "PLAYER" : "TEAM")
-                                    Spacer()
-                                    ForEach(g.columns, id: \.self) { Text($0).frame(width: 42, alignment: .trailing) }
-                                }
-                                .font(.caption2.weight(.heavy)).foregroundStyle(Neon.cyan)
-                                ForEach(g.rows) { r in
-                                    HStack(spacing: 8) {
-                                        Text("\(r.rank)").font(.caption.weight(.bold)).foregroundStyle(Neon.textDim).frame(width: 24, alignment: .leading)
-                                        LogoView(url: r.logo, fallback: r.short, size: 22)
-                                        Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(.subheadline.weight(.semibold)).lineLimit(1)
-                                        Spacer()
-                                        ForEach(Array(r.values.enumerated()), id: \.offset) { _, v in
-                                            Text(v).font(.caption.monospacedDigit()).frame(width: 42, alignment: .trailing)
-                                        }
-                                    }
-                                }
-                            }
-                            .neonCard()
-                            .padding(.horizontal, 16)
-                        }
+                        ForEach(groups) { g in groupCard(g) }
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10).padding(.bottom, 24)
                 }
                 .refreshable { await load() }
             }
-            .navigationTitle("Standings")
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
+            .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
             .task { await load() }
+        }
+    }
+
+    private func groupCard(_ g: StandingGroup) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(text: g.name)
+            HStack {
+                Text("#").frame(width: 26, alignment: .leading)
+                Text(sport.isTennis ? "PLAYER" : "TEAM")
+                Spacer()
+                ForEach(g.columns, id: \.self) { Text($0).frame(width: 44, alignment: .trailing) }
+            }
+            .font(NF.label(11, .heavy)).tracking(0.6).foregroundStyle(Neon.cyan)
+            .padding(.horizontal, 6)
+            ForEach(Array(g.rows.enumerated()), id: \.element.id) { idx, r in
+                rowView(r, index: idx, total: g.rows.count)
+                if sport == .nba && g.rows.count >= 14 && (idx == 5 || idx == 9) {
+                    HStack(spacing: 8) {
+                        Rectangle().fill(Neon.magenta.opacity(0.5)).frame(height: 1)
+                        Text(idx == 5 ? "PLAYOFF LINE" : "PLAY-IN LINE").font(NF.label(10, .heavy)).tracking(1).foregroundStyle(Neon.magenta.opacity(0.8))
+                        Rectangle().fill(Neon.magenta.opacity(0.5)).frame(height: 1)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+        .neonCard()
+        .padding(.horizontal, 16)
+    }
+
+    @ViewBuilder private func rowView(_ r: StandingRow, index: Int, total: Int) -> some View {
+        let fav = store.favoriteTeams.contains("\(sport.rawValue):\(r.id)")
+        let content = HStack(spacing: 10) {
+            Text("\(r.rank)").font(NF.display(18, .heavy))
+                .foregroundStyle(r.rank <= 3 ? Neon.gold : Neon.textDim)
+                .frame(width: 26, alignment: .leading)
+            LogoView(url: r.logo, fallback: r.short, size: 28, sport: sport.hasTeams ? sport : nil, teamId: r.id)
+            Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(NF.body(15, .semibold)).lineLimit(1)
+            if fav { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Neon.magenta) }
+            Spacer()
+            ForEach(Array(r.values.enumerated()), id: \.offset) { _, v in
+                Text(v).font(NF.label(14, .semibold)).frame(width: 44, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
+            }
+        }
+        .padding(.horizontal, 6).padding(.vertical, 7)
+        .background(fav ? Neon.magenta.opacity(0.12) : (index % 2 == 1 ? Color.white.opacity(0.035) : Color.clear),
+                    in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        if sport.hasTeams {
+            NavigationLink(value: TeamInfo(sport: sport, teamId: r.id, name: r.name, short: r.short, logo: r.logo)) { content }
+                .buttonStyle(.plain)
+        } else {
+            content
         }
     }
 
@@ -130,41 +228,78 @@ struct NewsView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                NeonBackground()
+                NeonBackground(sport: sport)
                 ScrollView {
-                    VStack(spacing: 12) {
-                        SportPicker(selection: $sport) { _ in Task { await load() } }
+                    VStack(spacing: 16) {
+                        ScreenHeader(title: "News", subtitle: "Top stories · \(sport.title)")
+                        SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
                         if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
-                        else if articles.isEmpty { Text("No news right now.").foregroundStyle(Neon.textDim).padding(.top, 50) }
-                        ForEach(articles) { a in
-                            if let link = a.link {
-                                Link(destination: link) { card(a) }.buttonStyle(.plain)
-                            } else { card(a) }
+                        else if articles.isEmpty { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
+                        if let first = articles.first {
+                            linked(first) { hero(first) }
+                        }
+                        ForEach(articles.dropFirst()) { a in
+                            linked(a) { compact(a) }
                         }
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, 10).padding(.bottom, 24)
                 }
                 .refreshable { await load() }
             }
-            .navigationTitle("News")
+            .toolbar(.hidden, for: .navigationBar)
             .task { await load() }
         }
     }
 
-    private func card(_ a: Article) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    @ViewBuilder private func linked<V: View>(_ a: Article, @ViewBuilder _ label: () -> V) -> some View {
+        if let link = a.link {
+            Link(destination: link) { label() }.buttonStyle(PressStyle())
+        } else { label() }
+    }
+
+    private func hero(_ a: Article) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
             if let img = a.image {
                 AsyncImage(url: img) { phase in
                     if let image = phase.image { image.resizable().scaledToFill() } else { Neon.surfaceHigh }
                 }
-                .frame(height: 170).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(height: 260).frame(maxWidth: .infinity).clipped()
+            } else {
+                Neon.surfaceHigh.frame(height: 260)
             }
-            Text(a.headline).font(.headline).multilineTextAlignment(.leading)
-            if !a.summary.isEmpty { Text(a.summary).font(.footnote).foregroundStyle(Neon.textDim).lineLimit(3).multilineTextAlignment(.leading) }
-            if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(.caption2).foregroundStyle(Neon.magenta) }
+            LinearGradient(colors: [.clear, Color.black.opacity(0.88)], startPoint: .center, endPoint: .bottom)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("TOP STORY").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.black)
+                    .padding(.horizontal, 8).padding(.vertical, 3).background(Neon.cyan, in: Capsule())
+                Text(a.headline).font(NF.display(28, .heavy)).multilineTextAlignment(.leading).lineLimit(3)
+                if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
+            }
+            .padding(16)
+        }
+        .frame(height: 260)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.14)))
+        .shadow(color: Color.black.opacity(0.45), radius: 14, y: 6)
+        .padding(.horizontal, 16)
+    }
+
+    private func compact(_ a: Article) -> some View {
+        HStack(spacing: 12) {
+            if let img = a.image {
+                AsyncImage(url: img) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { Neon.surfaceHigh }
+                }
+                .frame(width: 104, height: 78).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(a.headline).font(NF.body(15, .bold)).multilineTextAlignment(.leading).lineLimit(3)
+                if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
+            }
+            Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .neonCard()
+        .neonCard(padding: 10)
         .padding(.horizontal, 16)
     }
 
@@ -180,55 +315,102 @@ struct NewsView: View {
 // MARK: Search / follow teams
 struct SearchView: View {
     @EnvironmentObject var store: AppStore
-    @State private var teams: [TeamInfo] = []
     @State private var query = ""
-    @State private var loading = true
+    @State private var sportFilter: Sport? = nil
+    @FocusState private var focused: Bool
 
     private var filtered: [TeamInfo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? teams : teams.filter { $0.name.lowercased().contains(q) || $0.short.lowercased().contains(q) }
+        return store.teamDirectory.values
+            .filter { sportFilter == nil || $0.sport == sportFilter }
+            .filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.short.lowercased().contains(q) }
+            .sorted { $0.name < $1.name }
     }
 
     var body: some View {
         NavigationStack {
             ZStack {
-                NeonBackground()
+                NeonBackground(sport: sportFilter)
                 ScrollView {
-                    LazyVStack(spacing: 8) {
-                        if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
-                        ForEach(filtered) { t in
-                            HStack(spacing: 12) {
-                                LogoView(url: t.logo, fallback: t.short, size: 36)
-                                VStack(alignment: .leading) {
-                                    Text(t.name).font(.subheadline.weight(.semibold))
-                                    Text(t.sport.title).font(.caption).foregroundStyle(Neon.textDim)
-                                }
-                                Spacer()
-                                Button { store.toggle(t) } label: {
-                                    Text(store.isFavorite(t) ? "Following" : "Follow")
-                                        .font(.caption.weight(.bold))
-                                        .padding(.horizontal, 12).padding(.vertical, 6)
-                                        .foregroundStyle(store.isFavorite(t) ? Neon.black : Neon.cyan)
-                                        .background(store.isFavorite(t) ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Neon.cyan.opacity(0.14)), in: Capsule())
-                                }
-                                .buttonStyle(.plain)
+                    VStack(spacing: 16) {
+                        ScreenHeader(title: "Search", subtitle: "\(store.teamDirectory.count) teams")
+                        searchField
+                        sportChips
+                        if store.teamDirectory.isEmpty { ProgressView().tint(Neon.cyan).padding(.top, 50) }
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                            ForEach(filtered) { t in
+                                NavigationLink(value: t) { tile(t) }.buttonStyle(PressStyle())
                             }
-                            .neonCard()
                         }
+                        .padding(.horizontal, 16)
                     }
-                    .padding(16)
+                    .padding(.vertical, 10).padding(.bottom, 24)
                 }
+                .scrollDismissesKeyboard(.immediately)
             }
-            .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Teams across NBA, NFL, MLB, NHL")
-            .task {
-                var all: [TeamInfo] = []
-                for sport in Sport.allCases where sport.hasTeams {
-                    all += (try? await ESPNService.shared.teams(sport)) ?? []
-                }
-                teams = all.sorted { $0.name < $1.name }
-                loading = false
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
+            .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .task { await store.loadTeamDirectory() }
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "magnifyingglass").foregroundStyle(Neon.cyan)
+            TextField("Search teams across NBA, NFL, MLB, NHL", text: $query)
+                .font(NF.body(16, .medium)).focused($focused)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            if !query.isEmpty {
+                Button { query = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Neon.textFaint) }
             }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Color.white.opacity(0.08), in: Capsule())
+        .overlay(Capsule().strokeBorder(focused ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.14)), lineWidth: 1.2))
+        .padding(.horizontal, 16)
+    }
+
+    private var sportChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip("ALL", nil)
+                ForEach(Sport.allCases.filter { $0.hasTeams }) { s in chip(s.title, s) }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func chip(_ title: String, _ s: Sport?) -> some View {
+        let on = sportFilter == s
+        return Button { Haptic.tap(); withAnimation(.snappy) { sportFilter = s } } label: {
+            Text(title).font(NF.label(13, .heavy)).tracking(0.8)
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
+                .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tile(_ t: TeamInfo) -> some View {
+        let following = store.isFavorite(t)
+        return VStack(spacing: 8) {
+            LogoView(url: t.logo, fallback: t.short, size: 58, sport: t.sport, teamId: t.teamId)
+            Text(t.name).font(NF.label(13, .heavy)).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.75)
+                .frame(height: 34)
+            Text(t.sport.title).font(NF.label(10, .heavy)).tracking(1).foregroundStyle(t.sport.accent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12).padding(.horizontal, 6)
+        .background(Neon.surface.opacity(0.80), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(following ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.10)), lineWidth: following ? 1.4 : 1))
+        .overlay(alignment: .topTrailing) {
+            Button { store.toggle(t) } label: {
+                Image(systemName: following ? "star.fill" : "star").font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(following ? Neon.magenta : Neon.textFaint).padding(8)
+            }
+            .buttonStyle(.borderless)
         }
     }
 }

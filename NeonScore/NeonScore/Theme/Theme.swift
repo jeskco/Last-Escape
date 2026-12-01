@@ -1,13 +1,52 @@
 import SwiftUI
+import AVFoundation
+import ImageIO
+import UIKit
+
+// MARK: - Palette
 
 enum Neon {
     static let cyan = Color(red: 0.0, green: 0.90, blue: 1.0)
     static let magenta = Color(red: 1.0, green: 0.17, blue: 0.84)
+    static let violet = Color(red: 0.47, green: 0.35, blue: 1.0)
+    static let gold = Color(red: 1.0, green: 0.78, blue: 0.29)
+    static let win = Color(red: 0.22, green: 0.95, blue: 0.63)
+    static let loss = Color(red: 1.0, green: 0.33, blue: 0.42)
     static let black = Color(red: 0.02, green: 0.02, blue: 0.04)
     static let surface = Color(red: 0.07, green: 0.07, blue: 0.11)
     static let surfaceHigh = Color(red: 0.11, green: 0.11, blue: 0.17)
     static let textDim = Color.white.opacity(0.62)
+    static let textFaint = Color.white.opacity(0.38)
     static let gradient = LinearGradient(colors: [cyan, magenta], startPoint: .leading, endPoint: .trailing)
+    static let gradientDiag = LinearGradient(colors: [cyan, violet, magenta], startPoint: .topLeading, endPoint: .bottomTrailing)
+}
+
+// MARK: - Fonts (Barlow family bundled in the app)
+
+enum NF {
+    enum Family: String {
+        case body = "Barlow"
+        case condensed = "BarlowCondensed"
+        case semi = "BarlowSemiCondensed"
+    }
+
+    static func font(_ family: Family, _ weight: Font.Weight, _ size: CGFloat) -> Font {
+        let suffix: String
+        if weight == .black { suffix = "Black" }
+        else if weight == .heavy { suffix = "ExtraBold" }
+        else if weight == .bold { suffix = "Bold" }
+        else if weight == .semibold { suffix = "SemiBold" }
+        else if weight == .medium { suffix = "Medium" }
+        else { suffix = "Regular" }
+        return Font.custom("\(family.rawValue)-\(suffix)", size: size)
+    }
+
+    /// Big condensed numbers and headlines.
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font { font(.condensed, weight, size) }
+    /// Labels, chips, table headers.
+    static func label(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font { font(.semi, weight, size) }
+    /// Regular reading text.
+    static func body(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { font(.body, weight, size) }
 }
 
 extension Color {
@@ -17,44 +56,224 @@ extension Color {
         guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
         self.init(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
     }
+
+    /// Team colors from ESPN are often near-black; lift them so they glow on the dark UI.
+    static func team(_ hex: String?, fallback: Color) -> Color {
+        guard var h = hex?.trimmingCharacters(in: .whitespaces), !h.isEmpty else { return fallback }
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return fallback }
+        var r = Double((v >> 16) & 0xFF) / 255
+        var g = Double((v >> 8) & 0xFF) / 255
+        var b = Double(v & 0xFF) / 255
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if lum < 0.30 {
+            let t = min(1.0, (0.30 - lum) / (1 - lum) + 0.15)
+            r += (1 - r) * t; g += (1 - g) * t; b += (1 - b) * t
+        }
+        return Color(red: r, green: g, blue: b)
+    }
 }
 
+// MARK: - Bundled art, logos, audio, video
+
+enum Art {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>(); c.countLimit = 3; return c
+    }()
+
+    static func image(_ name: String, ext: String = "jpg") -> UIImage? {
+        if let hit = cache.object(forKey: name as NSString) { return hit }
+        guard let path = Bundle.main.path(forResource: name, ofType: ext), let img = UIImage(contentsOfFile: path) else { return nil }
+        cache.setObject(img, forKey: name as NSString)
+        return img
+    }
+
+    static func backdrop(_ sport: Sport) -> UIImage? { image("bg_" + (sport.isTennis ? "tennis" : sport.rawValue)) }
+}
+
+enum LocalLogo {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    /// Team logos are downloaded at build time and shipped inside the app (see scripts/fetch_logos.sh).
+    static func image(sport: Sport, id: String, maxPixel: CGFloat) -> UIImage? {
+        let key = "\(sport.rawValue)_\(id)_\(Int(maxPixel))" as NSString
+        if let hit = cache.object(forKey: key) { return hit }
+        let base = "logo_\(sport.rawValue)_\(id)"
+        guard let url = Bundle.main.url(forResource: base + "_dark", withExtension: "png")
+                ?? Bundle.main.url(forResource: base, withExtension: "png"),
+              let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+        let img = UIImage(cgImage: cg)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+
+    static var bundledCount: Int {
+        (Bundle.main.urls(forResourcesWithExtension: "png", subdirectory: nil) ?? [])
+            .filter { $0.lastPathComponent.hasPrefix("logo_") }.count
+    }
+}
+
+final class AmbientPlayer {
+    static let shared = AmbientPlayer()
+    let player = AVQueuePlayer()
+    private var looper: AVPlayerLooper?
+
+    private init() {
+        guard let url = Bundle.main.url(forResource: "aurora", withExtension: "mp4") else { return }
+        looper = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: url))
+        player.isMuted = true
+        player.allowsExternalPlayback = false
+    }
+
+    func setActive(_ on: Bool) {
+        if on { player.play() } else { player.pause() }
+    }
+}
+
+final class PlayerHostView: UIView {
+    override class var layerClass: AnyClass { AVPlayerLayer.self }
+    var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+}
+
+struct AmbientVideoView: UIViewRepresentable {
+    func makeUIView(context: Context) -> PlayerHostView {
+        let view = PlayerHostView()
+        view.playerLayer.player = AmbientPlayer.shared.player
+        view.playerLayer.videoGravity = .resizeAspectFill
+        view.isUserInteractionEnabled = false
+        return view
+    }
+    func updateUIView(_ uiView: PlayerHostView, context: Context) {}
+}
+
+enum SfxName: String { case horn, score, whistle, start, crowd, tick, star, whoosh, buzzer }
+
+final class Sfx {
+    static let shared = Sfx()
+    private var players: [String: AVAudioPlayer] = [:]
+
+    private init() {
+        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+        try? AVAudioSession.sharedInstance().setActive(true)
+    }
+
+    static func play(_ name: SfxName) {
+        let enabled = UserDefaults.standard.object(forKey: "sfx") as? Bool ?? true
+        guard enabled else { return }
+        shared.fire(name)
+    }
+
+    private func fire(_ name: SfxName) {
+        let key = name.rawValue
+        if players[key] == nil, let url = Bundle.main.url(forResource: "sfx_\(key)", withExtension: "wav") {
+            players[key] = try? AVAudioPlayer(contentsOf: url)
+            players[key]?.prepareToPlay()
+        }
+        guard let p = players[key] else { return }
+        p.currentTime = 0
+        p.play()
+    }
+}
+
+enum Haptic {
+    private static var enabled: Bool { UserDefaults.standard.object(forKey: "haptics") as? Bool ?? true }
+    static func tap() { if enabled { UIImpactFeedbackGenerator(style: .light).impactOccurred() } }
+    static func success() { if enabled { UINotificationFeedbackGenerator().notificationOccurred(.success) } }
+}
+
+// MARK: - Backgrounds & surfaces
+
 struct NeonBackground: View {
+    var sport: Sport? = nil
+    @AppStorage("bgVideo") private var bgVideo = true
+    @Environment(\.scenePhase) private var phase
+
     var body: some View {
         ZStack {
             Neon.black
-            RadialGradient(colors: [Neon.magenta.opacity(0.18), .clear], center: .topTrailing, startRadius: 0, endRadius: 360)
-            RadialGradient(colors: [Neon.cyan.opacity(0.14), .clear], center: .bottomLeading, startRadius: 0, endRadius: 420)
+            if bgVideo {
+                AmbientVideoView().opacity(0.62)
+            } else if let img = Art.image("bg_home") {
+                GeometryReader { g in
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.5)
+                }
+            }
+            if let sport, let img = Art.backdrop(sport) {
+                GeometryReader { g in
+                    Image(uiImage: img).resizable().scaledToFill()
+                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.16)
+                }
+            }
+            LinearGradient(colors: [Neon.black.opacity(0.62), Neon.black.opacity(0.18), Neon.black.opacity(0.78)],
+                           startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
+        .onAppear { AmbientPlayer.shared.setActive(bgVideo && phase == .active) }
+        .onChange(of: bgVideo) { _, on in AmbientPlayer.shared.setActive(on && phase == .active) }
+        .onChange(of: phase) { _, p in AmbientPlayer.shared.setActive(bgVideo && p == .active) }
     }
 }
 
 struct NeonCard: ViewModifier {
     var highlight = false
+    var padding: CGFloat = 14
+    var tint: Color? = nil
+
     func body(content: Content) -> some View {
-        content
-            .padding(14)
-            .background(Neon.surface.opacity(0.92), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(highlight ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.08)), lineWidth: highlight ? 1.4 : 1)
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return content
+            .padding(padding)
+            .background(
+                ZStack {
+                    shape.fill(Neon.surface.opacity(0.80))
+                    if let tint {
+                        shape.fill(LinearGradient(colors: [tint.opacity(0.24), .clear], startPoint: .leading, endPoint: .trailing))
+                    }
+                }
             )
-            .shadow(color: highlight ? Neon.magenta.opacity(0.25) : .clear, radius: 10)
+            .overlay(
+                shape.strokeBorder(
+                    highlight
+                        ? AnyShapeStyle(Neon.gradient)
+                        : AnyShapeStyle(LinearGradient(colors: [Color.white.opacity(0.16), Color.white.opacity(0.04)], startPoint: .top, endPoint: .bottom)),
+                    lineWidth: highlight ? 1.5 : 1)
+            )
+            .shadow(color: highlight ? Neon.magenta.opacity(0.28) : Color.black.opacity(0.35), radius: highlight ? 14 : 8, y: 4)
     }
 }
 
 extension View {
-    func neonCard(highlight: Bool = false) -> some View { modifier(NeonCard(highlight: highlight)) }
+    func neonCard(highlight: Bool = false, padding: CGFloat = 14, tint: Color? = nil) -> some View {
+        modifier(NeonCard(highlight: highlight, padding: padding, tint: tint))
+    }
+}
+
+struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
 }
 
 struct SectionTitle: View {
     let text: String
+    var trailing: String? = nil
     var body: some View {
         HStack(spacing: 8) {
             Capsule().fill(Neon.gradient).frame(width: 4, height: 16)
-            Text(text.uppercased()).font(.caption.weight(.heavy)).tracking(1.2).foregroundStyle(Neon.textDim)
+            Text(text.uppercased()).font(NF.label(13, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim).lineLimit(1)
             Spacer()
+            if let trailing { Text(trailing).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint) }
         }
         .padding(.horizontal, 4)
     }
@@ -66,21 +285,48 @@ struct LivePill: View {
     var body: some View {
         HStack(spacing: 5) {
             Circle().fill(Neon.magenta).frame(width: 7, height: 7).opacity(on ? 1 : 0.3)
-            Text(text).font(.caption2.weight(.heavy)).foregroundStyle(Neon.magenta)
+            Text(text).font(NF.label(12, .heavy)).foregroundStyle(Neon.magenta).lineLimit(1)
         }
-        .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(Neon.magenta.opacity(0.14), in: Capsule())
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Neon.magenta.opacity(0.16), in: Capsule())
         .onAppear { withAnimation(.easeInOut(duration: 0.9).repeatForever()) { on = true } }
     }
 }
 
+struct InfoChip: View {
+    let icon: String
+    let text: String
+    var tint: Color = Neon.cyan
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 11, weight: .bold)).foregroundStyle(tint)
+            Text(text).font(NF.label(12, .semibold)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Color.white.opacity(0.07), in: Capsule())
+    }
+}
+
 struct LogoView: View {
-    let url: URL?
-    let fallback: String
+    var url: URL?
+    var fallback: String
     var size: CGFloat = 34
+    var sport: Sport? = nil
+    var teamId: String? = nil
+
+    init(url: URL?, fallback: String, size: CGFloat = 34, sport: Sport? = nil, teamId: String? = nil) {
+        self.url = url; self.fallback = fallback; self.size = size; self.sport = sport; self.teamId = teamId
+    }
+
+    init(side: Side, sport: Sport, size: CGFloat = 34) {
+        self.init(url: side.logo, fallback: side.short, size: size, sport: sport.hasTeams ? sport : nil, teamId: side.id)
+    }
+
     var body: some View {
         Group {
-            if let url {
+            if let sport, let teamId, let img = LocalLogo.image(sport: sport, id: teamId, maxPixel: size * 3) {
+                Image(uiImage: img).resizable().scaledToFit()
+            } else if let url {
                 AsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let image): image.resizable().scaledToFit()
@@ -91,8 +337,32 @@ struct LogoView: View {
         }
         .frame(width: size, height: size)
     }
+
     private var placeholder: some View {
         Circle().fill(Neon.surfaceHigh)
-            .overlay(Text(String(fallback.prefix(3))).font(.system(size: size * 0.3, weight: .bold)).foregroundStyle(Neon.cyan))
+            .overlay(Text(String(fallback.prefix(3))).font(NF.label(size * 0.32, .heavy)).foregroundStyle(Neon.cyan))
+    }
+}
+
+struct Headshot: View {
+    let url: URL?
+    let name: String
+    var size: CGFloat = 40
+    var body: some View {
+        Group {
+            if let url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else { initials }
+                }
+            } else { initials }
+        }
+        .frame(width: size, height: size)
+        .background(Neon.surfaceHigh)
+        .clipShape(Circle())
+        .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+    }
+    private var initials: some View {
+        let parts = name.split(separator: " ").prefix(2).compactMap { $0.first }
+        return Text(String(parts)).font(NF.label(size * 0.34, .heavy)).foregroundStyle(Neon.cyan)
     }
 }

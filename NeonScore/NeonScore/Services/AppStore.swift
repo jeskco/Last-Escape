@@ -9,6 +9,7 @@ final class AppStore: ObservableObject {
     @Published var matches: [Match] = []
     @Published var loading = false
     @Published var usingDemo = false
+    @Published var teamDirectory: [String: TeamInfo] = [:]     // "sport:teamId" -> team
 
     @Published var favoriteTeams: Set<String> = [] { didSet { save() } }       // "sport:teamId"
     @Published var favoriteMatches: Set<String> = [] { didSet { save() } }     // "sport:matchId"
@@ -37,6 +38,16 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Loads every team once so Favorites can show followed teams with logos and names.
+    func loadTeamDirectory() async {
+        guard teamDirectory.isEmpty else { return }
+        var all: [String: TeamInfo] = [:]
+        for sport in Sport.allCases where sport.hasTeams {
+            for t in (try? await ESPNService.shared.teams(sport)) ?? [] { all[t.id] = t }
+        }
+        teamDirectory = all
+    }
+
     private func saveSnapshots() {
         if let data = try? JSONEncoder().encode(favoriteMatchSnapshots) { defaults.set(data, forKey: "favSnapshots") }
     }
@@ -47,6 +58,9 @@ final class AppStore: ObservableObject {
             guard old.state != .finished || old.start.map({ Date().timeIntervalSince($0) < 6 * 3600 }) == true else { continue }
             guard let fresh = try? await ESPNService.shared.refreshed(old) else { continue }
             favoriteMatchSnapshots[key] = fresh
+            if old.state != .live && fresh.state == .live { Sfx.play(.start) }
+            else if old.state != .finished && fresh.state == .finished { Sfx.play(.buzzer) }
+            else if old.home.score != fresh.home.score || old.away.score != fresh.away.score { Sfx.play(.score); Haptic.success() }
             await LiveActivityManager.shared.update(fresh)
             Notifier.notifyChange(old: old, new: fresh)
         }
@@ -93,6 +107,7 @@ final class AppStore: ObservableObject {
             LiveActivityManager.shared.stop(m.id); Notifier.cancelStart(m)
         } else {
             favoriteMatches.insert(k); favoriteMatchSnapshots[k] = m
+            Sfx.play(.star); Haptic.success()
             Notifier.requestAuthorization()
             if m.state != .finished { Task { await LiveActivityManager.shared.start(m) } }
             Notifier.scheduleStart(m)
@@ -100,7 +115,7 @@ final class AppStore: ObservableObject {
     }
     func isFavorite(_ t: TeamInfo) -> Bool { favoriteTeams.contains(t.id) }
     func toggle(_ t: TeamInfo) {
-        if favoriteTeams.contains(t.id) { favoriteTeams.remove(t.id) } else { favoriteTeams.insert(t.id) }
+        if favoriteTeams.contains(t.id) { favoriteTeams.remove(t.id) } else { favoriteTeams.insert(t.id); Sfx.play(.star); Haptic.success() }
     }
     func involvesFavorite(_ m: Match) -> Bool {
         favoriteTeams.contains("\(m.sport.rawValue):\(m.home.id)") || favoriteTeams.contains("\(m.sport.rawValue):\(m.away.id)") || isFavorite(m)

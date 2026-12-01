@@ -3,6 +3,15 @@ import SwiftUI
 
 enum MatchState: Int, Codable { case live = 0, upcoming = 1, finished = 2 }
 
+struct LeaderStat: Hashable, Codable, Identifiable {
+    var id: String { label + name }
+    var label: String
+    var name: String
+    var value: String
+    var headshot: URL?
+    var position: String?
+}
+
 struct Side: Hashable, Codable {
     var id: String
     var name: String
@@ -13,6 +22,8 @@ struct Side: Hashable, Codable {
     var winner: Bool
     var lines: [String]
     var colorHex: String?
+    var altColorHex: String? = nil
+    var leaders: [LeaderStat]? = nil
 }
 
 struct Situation: Hashable, Codable {
@@ -43,6 +54,7 @@ struct Match: Identifiable, Hashable, Codable {
     var broadcast: String?
     var odds: String?
     var situation: Situation? = nil
+    var note: String? = nil
 }
 
 enum MatchParser {
@@ -103,14 +115,25 @@ enum MatchParser {
             if let d = ls["value"].double { return String(Int(d)) }
             return nil
         }
+        let leaders: [LeaderStat] = c["leaders"].array.compactMap { cat in
+            let item = cat["leaders"][0]
+            let who = item["athlete"]
+            guard let nm = who["shortName"].string ?? who["displayName"].string, let value = item["displayValue"].string else { return nil }
+            let label = cat["abbreviation"].string ?? cat["shortDisplayName"].string ?? cat["displayName"].string ?? ""
+            let shot = who["headshot"]
+            return LeaderStat(label: label.uppercased(), name: nm, value: value,
+                              headshot: shot.url ?? shot["href"].url, position: who["position"]["abbreviation"].string)
+        }
         return Side(id: tennis ? (athlete["id"].string ?? name) : (team["id"].string ?? name),
                     name: name, short: short, logo: logo, score: score,
                     record: c["records"][0]["summary"].string,
                     winner: c["winner"].bool ?? false, lines: lines,
-                    colorHex: team["color"].string)
+                    colorHex: team["color"].string,
+                    altColorHex: team["alternateColor"].string,
+                    leaders: leaders.isEmpty ? nil : leaders)
     }
 
-    private static func parse(comp: JSON, event: JSON, sport: Sport, group: String) -> Match? {
+    static func parse(comp: JSON, event: JSON, sport: Sport, group: String) -> Match? {
         let competitors = comp["competitors"].array
         guard competitors.count >= 2 else { return nil }
         let tennis = sport.isTennis
@@ -159,7 +182,8 @@ enum MatchParser {
                      sport: sport, group: group, state: state, statusText: text, start: start,
                      home: side(homeC, tennis: tennis), away: side(awayC, tennis: tennis),
                      venue: comp["venue"]["fullName"].string ?? event["venue"]["displayName"].string,
-                     broadcast: broadcast, odds: odds, situation: situation)
+                     broadcast: broadcast, odds: odds, situation: situation,
+                     note: event["notes"][0]["headline"].string ?? comp["notes"][0]["headline"].string ?? comp["series"]["summary"].string)
     }
 }
 
@@ -220,6 +244,64 @@ struct PlayItem: Identifiable, Hashable {
     var scoring: Bool
 }
 
+struct LeaderRow: Identifiable, Hashable {
+    var id: String
+    var label: String
+    var away: LeaderStat?
+    var home: LeaderStat?
+}
+
+struct InjuryItem: Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var pos: String
+    var status: String
+    var note: String
+}
+
+struct InjuryGroup: Identifiable, Hashable {
+    var id: String
+    var team: String
+    var items: [InjuryItem]
+}
+
+struct FormResult: Identifiable, Hashable {
+    var id = UUID()
+    var result: String
+    var text: String
+}
+
+struct FormGroup: Identifiable, Hashable {
+    var id: String
+    var team: String
+    var results: [FormResult]
+}
+
+struct RosterPlayer: Identifiable, Hashable {
+    var id: String
+    var name: String
+    var jersey: String
+    var pos: String
+    var headshot: URL?
+    var detail: String
+}
+
+struct RosterGroup: Identifiable, Hashable {
+    var id: String { title }
+    var title: String
+    var players: [RosterPlayer]
+}
+
+struct TeamPage {
+    var name = ""
+    var record = ""
+    var standing = ""
+    var venue = ""
+    var colorHex: String?
+    var games: [Match] = []
+    var roster: [RosterGroup] = []
+}
+
 struct MatchDetail {
     var stats: [StatLine] = []
     var players: [PlayerTable] = []
@@ -228,4 +310,11 @@ struct MatchDetail {
     var overUnder: String?
     var venue: String?
     var attendance: String?
+    var winProb: [Double] = []
+    var leaders: [LeaderRow] = []
+    var injuries: [InjuryGroup] = []
+    var form: [FormGroup] = []
+    var series: String?
+    var recapTitle: String?
+    var recapText: String?
 }

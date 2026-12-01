@@ -16,13 +16,22 @@ struct NeonScoreApp: App {
         }
         let nav = UINavigationBarAppearance()
         nav.configureWithTransparentBackground()
-        nav.titleTextAttributes = [.foregroundColor: UIColor.white]
+        let titleFont = UIFont(name: "BarlowCondensed-Bold", size: 22) ?? UIFont.boldSystemFont(ofSize: 20)
+        nav.titleTextAttributes = [.foregroundColor: UIColor.white, .font: titleFont]
         nav.largeTitleTextAttributes = [.foregroundColor: UIColor.white]
         UINavigationBar.appearance().standardAppearance = nav
         UINavigationBar.appearance().scrollEdgeAppearance = nav
         let tab = UITabBarAppearance()
-        tab.configureWithOpaqueBackground()
-        tab.backgroundColor = UIColor(red: 0.03, green: 0.03, blue: 0.06, alpha: 0.96)
+        tab.configureWithTransparentBackground()
+        tab.backgroundEffect = UIBlurEffect(style: .systemChromeMaterialDark)
+        tab.backgroundColor = UIColor(red: 0.03, green: 0.03, blue: 0.06, alpha: 0.55)
+        let item = UITabBarItemAppearance()
+        let tabFont = UIFont(name: "BarlowSemiCondensed-Bold", size: 11) ?? UIFont.systemFont(ofSize: 11, weight: .bold)
+        item.normal.titleTextAttributes = [.font: tabFont]
+        item.selected.titleTextAttributes = [.font: tabFont]
+        tab.stackedLayoutAppearance = item
+        tab.inlineLayoutAppearance = item
+        tab.compactInlineLayoutAppearance = item
         UITabBar.appearance().standardAppearance = tab
         UITabBar.appearance().scrollEdgeAppearance = tab
     }

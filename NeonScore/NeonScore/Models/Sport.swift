@@ -43,6 +43,15 @@ enum Sport: String, CaseIterable, Identifiable, Codable {
         case .wta: return "tennis/wta"
         }
     }
+    var accent: Color {
+        switch self {
+        case .nba: return Neon.cyan
+        case .nfl: return Neon.magenta
+        case .mlb: return Neon.gold
+        case .nhl: return Neon.violet
+        case .atp, .wta: return Neon.win
+        }
+    }
     var isTennis: Bool { self == .atp || self == .wta }
     var hasTeams: Bool { !isTennis }
 }
