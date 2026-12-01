@@ -8,6 +8,8 @@ final class AppStore: ObservableObject {
     @Published var date: Date = Date()
     @Published var matches: [Match] = []
     @Published var loading = false
+    /// True while a different day is loading and the previous day is still on screen.
+    @Published var switching = false
     @Published var usingDemo = false
     @Published var teamDirectory: [String: TeamInfo] = [:]     // "sport:teamId" -> team
 
@@ -75,14 +77,14 @@ final class AppStore: ObservableObject {
 
     func load(silent: Bool = false) async {
         if !silent { loading = true }
-        defer { loading = false }
+        defer { loading = false; switching = false }
         let requested = sport, day = date
         do {
             let result = try await ESPNService.shared.scoreboard(requested, date: day)
             guard requested == sport, Calendar.current.isDate(day, inSameDayAs: date) else { return }
             let sorted = Self.sorted(result)
             cache[cacheKey(requested, day)] = sorted
-            matches = sorted
+            withAnimation(.easeInOut(duration: 0.3)) { matches = sorted }
             usingDemo = false
         } catch {
             guard requested == sport else { return }
@@ -108,8 +110,9 @@ final class AppStore: ObservableObject {
     func select(date d: Date) {
         date = d
         let hit = cache[cacheKey(sport, d)]
-        matches = hit ?? []
-        Task { await load(silent: hit != nil) }
+        // Keep the old day on screen (dimmed) until the new one is ready, then crossfade.
+        withAnimation(.easeInOut(duration: 0.25)) { if let hit { matches = hit } else { switching = true } }
+        Task { await load(silent: true) }
     }
 
     // MARK: Favorites

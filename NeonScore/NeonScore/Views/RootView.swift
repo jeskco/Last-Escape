@@ -86,38 +86,40 @@ struct SportPicker: View {
     @Namespace private var ns
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(Sport.allCases) { sport in
-                    let on = selection == sport
-                    Button {
-                        selection = sport
-                        onChange(sport)
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: sport.symbol).font(.system(size: 13, weight: .bold))
-                            Text(sport.title.uppercased()).font(NF.title(17, .heavy)).tracking(1)
+        HStack(spacing: 6) {
+            ForEach(Sport.allCases) { sport in
+                let on = selection == sport
+                Button {
+                    selection = sport
+                    onChange(sport)
+                } label: {
+                    ZStack {
+                        Image(systemName: sport.symbol).font(.system(size: 21, weight: .bold))
+                        if sport == .atp || sport == .wta {
+                            Text(sport == .atp ? "♂" : "♀").font(.system(size: 11, weight: .heavy))
+                                .offset(x: 14, y: 11)
                         }
-                        .padding(.horizontal, 15).padding(.vertical, 8)
-                        .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
-                        .background {
-                            ZStack {
-                                Capsule().fill(Color.white.opacity(0.07))
-                                Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
-                                if on {
-                                    Capsule().fill(Neon.gradient)
-                                        .shadow(color: Neon.cyan.opacity(0.35), radius: 9)
-                                        .matchedGeometryEffect(id: "sportPill", in: ns)
-                                }
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 44)
+                    .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
+                    .background {
+                        ZStack {
+                            Capsule().fill(Color.white.opacity(0.07))
+                            Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
+                            if on {
+                                Capsule().fill(Neon.gradient)
+                                    .shadow(color: Neon.cyan.opacity(0.35), radius: 9)
+                                    .matchedGeometryEffect(id: "sportPill", in: ns)
                             }
                         }
                     }
-                    .buttonStyle(PressStyle())
                 }
+                .buttonStyle(PressStyle())
+                .accessibilityLabel(sport.fullName)
             }
-            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
         }
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
     }
 }

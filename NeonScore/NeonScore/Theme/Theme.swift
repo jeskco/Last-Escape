@@ -462,6 +462,17 @@ struct AppearModifier: ViewModifier {
     }
 }
 
+/// Opacity-only entrance: nothing slides or jumps.
+struct FadeInModifier: ViewModifier {
+    var index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content.opacity(shown ? 1 : 0)
+            .onAppear { withAnimation(.easeOut(duration: 0.35).delay(Double(min(index, 8)) * 0.03)) { shown = true } }
+    }
+}
+extension View { func fadeIn(_ i: Int = 0) -> some View { modifier(FadeInModifier(index: i)) } }
+
 struct Shimmer: ViewModifier {
     @State private var phase: CGFloat = -1
     func body(content: Content) -> some View {

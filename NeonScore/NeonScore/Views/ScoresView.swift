@@ -66,9 +66,11 @@ struct ScoresView: View {
                                 .font(NF.label(13, .semibold)).foregroundStyle(Neon.magenta)
                         }
                         content
-                            .animation(.smooth(duration: 0.28), value: filter)
+                            .opacity(store.switching ? 0.35 : 1)
+                            .animation(.easeInOut(duration: 0.25), value: store.switching)
+                            .animation(.easeInOut(duration: 0.28), value: filter)
                     }
-                    .animation(.smooth(duration: 0.3), value: store.matches.map(\.id))
+                    .animation(.easeInOut(duration: 0.3), value: store.matches.map(\.id))
                     .animation(.smooth(duration: 0.3), value: store.sport)
                     .containerRelativeFrame(.horizontal)
                     .padding(.vertical, 10)
@@ -142,7 +144,7 @@ struct ScoresView: View {
                     ForEach(Array(list.enumerated()), id: \.element.id) { idx, match in
                         NavigationLink(value: match) { MatchRow(match: match) }
                             .buttonStyle(PressStyle())
-                            .appear(idx)
+                            .fadeIn(idx)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -167,31 +169,28 @@ struct FilterBar: View {
     @Namespace private var ns
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(ScoreFilter.allCases) { f in
-                    let on = selection == f
-                    Button { Haptic.tap(); withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = f } } label: {
-                        HStack(spacing: 6) {
-                            Text(f.rawValue.uppercased()).font(NF.title(16, .heavy)).tracking(1)
-                            Text("\(count(f))").font(NF.label(12, .bold))
-                                .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background((on ? Color.black.opacity(0.18) : Color.white.opacity(0.10)), in: Capsule())
-                        }
-                        .padding(.horizontal, 13).padding(.vertical, 7)
-                        .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
-                        .background {
-                            ZStack {
-                                Capsule().fill(Color.white.opacity(0.07))
-                                if on { Capsule().fill(Neon.cyan).matchedGeometryEffect(id: "filterPill", in: ns) }
-                            }
+        HStack(spacing: 6) {
+            ForEach(ScoreFilter.allCases) { f in
+                let on = selection == f
+                Button { Haptic.tap(); withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = f } } label: {
+                    VStack(spacing: 0) {
+                        Text(f.rawValue.uppercased()).font(NF.title(14, .heavy)).tracking(0.4)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                        Text("\(count(f))").font(NF.label(11, .bold)).opacity(on ? 0.7 : 0.5)
+                    }
+                    .frame(maxWidth: .infinity).padding(.vertical, 6)
+                    .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
+                    .background {
+                        ZStack {
+                            Capsule().fill(Color.white.opacity(0.07))
+                            if on { Capsule().fill(Neon.cyan).matchedGeometryEffect(id: "filterPill", in: ns) }
                         }
                     }
-                    .buttonStyle(PressStyle())
                 }
+                .buttonStyle(PressStyle())
             }
-            .padding(.horizontal, 16)
         }
+        .padding(.horizontal, 16)
     }
 }
 
