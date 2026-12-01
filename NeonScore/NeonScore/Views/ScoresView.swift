@@ -64,9 +64,11 @@ struct ScoresView: View {
                                 .font(NF.label(13, .semibold)).foregroundStyle(Neon.magenta)
                         }
                         content
+                            .animation(.snappy, value: filter)
                     }
+                    .containerRelativeFrame(.horizontal)
                     .padding(.vertical, 10)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 90)
                 }
                 .refreshable { await store.load() }
             }
@@ -80,10 +82,7 @@ struct ScoresView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("NEONSCORE").font(NF.display(40, .black)).tracking(2).foregroundStyle(Neon.gradient)
-                Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim)
-            }
+            ScreenTitle(eyebrow: "NeonScore", title: "Scores", subtitle: subtitle)
             Spacer()
             Button { Haptic.tap(); showSettings = true } label: {
                 Image(systemName: "slider.horizontal.3")
@@ -102,11 +101,11 @@ struct ScoresView: View {
             SectionTitle(text: liveCount > 0 ? "Featured · live" : "Featured", trailing: "\(featured.count) games")
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     ForEach(featured) { m in
                         NavigationLink(value: m) { FeaturedCard(match: m) }
                             .buttonStyle(PressStyle())
-                            .containerRelativeFrame(.horizontal) { width, _ in width * 0.86 }
+                            .containerRelativeFrame(.horizontal) { width, _ in featured.count > 1 ? width - 44 : width - 32 }
                     }
                 }
                 .scrollTargetLayout()
@@ -118,7 +117,7 @@ struct ScoresView: View {
 
     @ViewBuilder private var content: some View {
         if store.loading && store.matches.isEmpty {
-            ProgressView().tint(Neon.cyan).padding(.top, 60)
+            SkeletonList(count: 6, height: 96)
         } else if visible.isEmpty {
             VStack(spacing: 12) {
                 Image(systemName: "sportscourt").font(.system(size: 44)).foregroundStyle(Neon.gradientDiag)
@@ -129,9 +128,10 @@ struct ScoresView: View {
             ForEach(groups, id: \.0) { name, list in
                 VStack(spacing: 10) {
                     SectionTitle(text: name, trailing: "\(list.count) \(list.count == 1 ? "game" : "games")")
-                    ForEach(list) { match in
+                    ForEach(Array(list.enumerated()), id: \.element.id) { idx, match in
                         NavigationLink(value: match) { MatchRow(match: match) }
                             .buttonStyle(PressStyle())
+                            .appear(idx)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -153,24 +153,30 @@ struct ScoresView: View {
 struct FilterBar: View {
     @Binding var selection: ScoreFilter
     var count: (ScoreFilter) -> Int
+    @Namespace private var ns
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(ScoreFilter.allCases) { f in
                     let on = selection == f
-                    Button { Haptic.tap(); withAnimation(.snappy) { selection = f } } label: {
+                    Button { Haptic.tap(); withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = f } } label: {
                         HStack(spacing: 6) {
-                            Text(f.rawValue.uppercased()).font(NF.label(13, .heavy)).tracking(0.8)
+                            Text(f.rawValue.uppercased()).font(NF.title(16, .heavy)).tracking(1)
                             Text("\(count(f))").font(NF.label(12, .bold))
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .background((on ? Color.black.opacity(0.18) : Color.white.opacity(0.10)), in: Capsule())
                         }
-                        .padding(.horizontal, 14).padding(.vertical, 8)
+                        .padding(.horizontal, 13).padding(.vertical, 7)
                         .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
-                        .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
+                        .background {
+                            ZStack {
+                                Capsule().fill(Color.white.opacity(0.07))
+                                if on { Capsule().fill(Neon.cyan).matchedGeometryEffect(id: "filterPill", in: ns) }
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressStyle())
                 }
             }
             .padding(.horizontal, 16)
@@ -182,6 +188,7 @@ struct FilterBar: View {
 
 struct DateStrip: View {
     @EnvironmentObject var store: AppStore
+    @Namespace private var ns
     private let days: [Date] = (-3...6).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Date()) }
 
     var body: some View {
@@ -196,17 +203,24 @@ struct DateStrip: View {
                                     .font(NF.label(11, .heavy)).tracking(0.6)
                                 Text(day.formatted(.dateTime.day())).font(NF.display(24, .heavy))
                             }
-                            .frame(width: 60, height: 58)
+                            .frame(width: 58, height: 58)
                             .foregroundStyle(on ? Neon.black : Color.white)
-                            .background(on ? AnyShapeStyle(Neon.gradientDiag) : AnyShapeStyle(Color.white.opacity(0.07)),
-                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(Color.white.opacity(on ? 0 : 0.10)))
+                            .background {
+                                ZStack {
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.07))
+                                    RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.10))
+                                    if on {
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Neon.gradientDiag)
+                                            .matchedGeometryEffect(id: "dayPill", in: ns)
+                                    }
+                                }
+                            }
                         }
                         .buttonStyle(PressStyle())
                         .id(day)
                     }
                 }
+                .animation(.spring(response: 0.38, dampingFraction: 0.82), value: store.date)
                 .padding(.horizontal, 16)
             }
             .onAppear {
@@ -220,6 +234,7 @@ struct DateStrip: View {
 
 struct FeaturedCard: View {
     let match: Match
+    @State private var glow = false
 
     private var awayColor: Color { Color.team(match.away.colorHex, fallback: Neon.cyan) }
     private var homeColor: Color { Color.team(match.home.colorHex, fallback: Neon.magenta) }
@@ -255,7 +270,11 @@ struct FeaturedCard: View {
         )
         .overlay(shape.strokeBorder(match.state == .live ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.14)),
                                     lineWidth: match.state == .live ? 1.6 : 1))
-        .shadow(color: match.state == .live ? Neon.magenta.opacity(0.3) : Color.black.opacity(0.4), radius: 14, y: 6)
+        .shadow(color: match.state == .live ? Neon.magenta.opacity(glow ? 0.42 : 0.18) : Color.black.opacity(0.4), radius: 14, y: 6)
+        .frame(maxWidth: .infinity)
+        .onAppear {
+            if match.state == .live { withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) { glow = true } }
+        }
     }
 
     private var meta: String? {
@@ -275,11 +294,11 @@ struct FeaturedCard: View {
 
     private func team(_ s: Side) -> some View {
         VStack(spacing: 6) {
-            LogoView(side: s, sport: match.sport, size: 58)
+            LogoView(side: s, sport: match.sport, size: 64)
             Text(match.sport.isTennis ? s.name : s.short).font(NF.label(14, .heavy)).lineLimit(1).minimumScaleFactor(0.7)
             if let r = s.record { Text(r).font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1) }
         }
-        .frame(width: 78)
+        .frame(width: 84)
     }
 
     @ViewBuilder private var scoreBlock: some View {
@@ -296,6 +315,8 @@ struct FeaturedCard: View {
                 Text(match.home.score).frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(NF.display(46, .black)).lineLimit(1).minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .animation(.snappy, value: match.away.score + match.home.score)
         }
     }
 }
@@ -373,6 +394,8 @@ struct MatchRow: View {
                 Text(side.score).font(NF.display(28, .black)).lineLimit(1).fixedSize()
                     .foregroundStyle(side.winner || match.state == .live ? Neon.cyan : (dim ? Neon.textDim : .white))
                     .frame(minWidth: 36, alignment: .trailing)
+                    .contentTransition(.numericText())
+                    .animation(.snappy, value: side.score)
             }
         }
     }

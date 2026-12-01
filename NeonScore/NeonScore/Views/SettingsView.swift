@@ -56,7 +56,7 @@ struct SettingsView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionTitle(text: "Content pack")
                             aboutRow("Offline team logos", "\(LocalLogo.bundledCount / 2) teams")
-                            aboutRow("Typefaces", "Barlow · Condensed · Semi Condensed")
+                            aboutRow("Typefaces", "Big Shoulders · Barlow")
                             aboutRow("Backdrops", "6 sport scenes + 2 video themes")
                             aboutRow("Version", Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0")
                         }

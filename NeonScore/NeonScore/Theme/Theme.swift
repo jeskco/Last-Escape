@@ -45,6 +45,11 @@ enum NF {
     static func display(_ size: CGFloat, _ weight: Font.Weight = .heavy) -> Font { font(.condensed, weight, size) }
     /// Labels, chips, table headers.
     static func label(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font { font(.semi, weight, size) }
+    /// Screen titles and section headers (Big Shoulders Display - tall scoreboard lettering).
+    static func title(_ size: CGFloat, _ weight: Font.Weight = .black) -> Font {
+        let n = weight == .black ? "Black" : (weight == .bold ? "Bold" : "ExtraBold")
+        return Font.custom("BigShouldersDisplay-\(n)", size: size)
+    }
     /// Regular reading text.
     static func body(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { font(.body, weight, size) }
 }
@@ -191,6 +196,11 @@ final class Sfx {
             players[key]?.prepareToPlay()
         }
         guard let p = players[key] else { return }
+        switch name {
+        case .tick, .whoosh: p.volume = 0.55
+        case .star: p.volume = 0.7
+        default: p.volume = 0.9
+        }
         p.currentTime = 0
         p.play()
     }
@@ -289,8 +299,8 @@ struct SectionTitle: View {
     var trailing: String? = nil
     var body: some View {
         HStack(spacing: 8) {
-            Capsule().fill(Neon.gradient).frame(width: 4, height: 16)
-            Text(text.uppercased()).font(NF.label(13, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim).lineLimit(1)
+            Capsule().fill(Neon.gradient).frame(width: 3, height: 15)
+            Text(text.uppercased()).font(NF.title(18, .heavy)).tracking(1.6).foregroundStyle(.white.opacity(0.92)).lineLimit(1)
             Spacer()
             if let trailing { Text(trailing).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint) }
         }
@@ -383,5 +393,69 @@ struct Headshot: View {
     private var initials: some View {
         let parts = name.split(separator: " ").prefix(2).compactMap { $0.first }
         return Text(String(parts)).font(NF.label(size * 0.34, .heavy)).foregroundStyle(Neon.cyan)
+    }
+}
+
+
+// MARK: - Motion helpers
+
+/// Fades and lifts a view in, staggered by its index in a list.
+struct AppearModifier: ViewModifier {
+    var index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 14)
+            .scaleEffect(shown ? 1 : 0.985, anchor: .top)
+            .onAppear {
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.82).delay(Double(min(index, 10)) * 0.045)) { shown = true }
+            }
+    }
+}
+
+struct Shimmer: ViewModifier {
+    @State private var phase: CGFloat = -1
+    func body(content: Content) -> some View {
+        content
+            .overlay(
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, Color.white.opacity(0.14), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.6)
+                        .offset(x: phase * g.size.width * 1.6)
+                }
+                .clipped()
+                .allowsHitTesting(false)
+            )
+            .onAppear { withAnimation(.linear(duration: 1.3).repeatForever(autoreverses: false)) { phase = 1 } }
+    }
+}
+
+extension View {
+    func appear(_ index: Int = 0) -> some View { modifier(AppearModifier(index: index)) }
+    func shimmer() -> some View { modifier(Shimmer()) }
+}
+
+/// Placeholder card shown while a list loads.
+struct SkeletonCard: View {
+    var height: CGFloat = 84
+    var body: some View {
+        RoundedRectangle(cornerRadius: 20, style: .continuous)
+            .fill(Color.white.opacity(0.06))
+            .frame(height: height)
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
+            .shimmer()
+            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+}
+
+struct SkeletonList: View {
+    var count = 5
+    var height: CGFloat = 84
+    var body: some View {
+        VStack(spacing: 10) {
+            ForEach(0..<count, id: \.self) { _ in SkeletonCard(height: height) }
+        }
+        .padding(.horizontal, 16)
     }
 }

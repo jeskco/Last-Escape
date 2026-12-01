@@ -54,7 +54,7 @@ struct ArticleView: View {
             VStack(alignment: .leading, spacing: 16) {
                 media
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(article.headline).font(NF.display(34, .heavy))
+                    Text(article.headline).font(NF.title(36, .black)).tracking(0.3)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         if let by = content?.byline, !by.isEmpty { Text(by.uppercased()).font(NF.label(12, .heavy)).tracking(0.8).foregroundStyle(Neon.cyan) }
@@ -68,7 +68,9 @@ struct ArticleView: View {
                 Rectangle().fill(Neon.gradient).frame(height: 2).clipShape(Capsule())
 
                 if loading {
-                    ProgressView().tint(Neon.cyan).frame(maxWidth: .infinity).padding(.top, 20)
+                    VStack(spacing: 10) {
+                        SkeletonCard(height: 16); SkeletonCard(height: 16); SkeletonCard(height: 16)
+                    }.padding(.top, 6)
                 } else if let blocks = content?.blocks, !blocks.isEmpty {
                     ForEach(blocks) { b in blockView(b) }
                 }
@@ -94,7 +96,7 @@ struct ArticleView: View {
 
     @ViewBuilder private var media: some View {
         if !videos.isEmpty {
-            ForEach(videos) { v in InlineVideo(video: v) }
+            ForEach(Array(videos.enumerated()), id: \.element.id) { i, v in InlineVideo(video: v, autoplay: i == 0) }
         } else if let img = article.image {
             RemoteImage(url: img).aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -107,7 +109,7 @@ struct ArticleView: View {
             Text(t).font(NF.body(17, .regular)).lineSpacing(5).foregroundStyle(.white.opacity(0.9))
                 .fixedSize(horizontal: false, vertical: true)
         case .heading(_, let t):
-            Text(t).font(NF.display(26, .heavy)).padding(.top, 6)
+            Text(t).font(NF.title(28, .heavy)).tracking(0.4).padding(.top, 6)
                 .fixedSize(horizontal: false, vertical: true)
         case .quote(_, let t):
             HStack(alignment: .top, spacing: 12) {
@@ -124,6 +126,38 @@ struct ArticleView: View {
                 }
             }
         }
+    }
+}
+
+/// Silent looping preview (used on the news hero card for video stories).
+struct MutedPreview: UIViewRepresentable {
+    let url: URL
+
+    final class Coordinator {
+        let player = AVQueuePlayer()
+        var looper: AVPlayerLooper?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> PlayerHostView {
+        let v = PlayerHostView()
+        let c = context.coordinator
+        c.player.isMuted = true
+        c.player.allowsExternalPlayback = false
+        c.looper = AVPlayerLooper(player: c.player, templateItem: AVPlayerItem(url: url))
+        v.playerLayer.player = c.player
+        v.playerLayer.videoGravity = .resizeAspectFill
+        v.isUserInteractionEnabled = false
+        c.player.play()
+        return v
+    }
+
+    func updateUIView(_ uiView: PlayerHostView, context: Context) {}
+
+    static func dismantleUIView(_ uiView: PlayerHostView, coordinator: Coordinator) {
+        coordinator.player.pause()
+        coordinator.looper?.disableLooping()
     }
 }
 
@@ -144,6 +178,7 @@ struct RemoteImage: View {
 
 struct InlineVideo: View {
     let video: ArticleVideo
+    var autoplay = false
     @State private var player: AVPlayer?
 
     var body: some View {
@@ -163,7 +198,11 @@ struct InlineVideo: View {
         .onAppear {
             try? AVAudioSession.sharedInstance().setCategory(.playback)
             try? AVAudioSession.sharedInstance().setActive(true)
-            if player == nil { player = AVPlayer(url: video.url) }
+            if player == nil {
+                let p = AVPlayer(url: video.url)
+                player = p
+                if autoplay { p.play() }
+            }
         }
         .onDisappear {
             player?.pause()

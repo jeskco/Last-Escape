@@ -1,16 +1,30 @@
 import SwiftUI
 
-/// Big condensed screen title used at the top of every tab.
+/// Screen title block: small gradient eyebrow, big scoreboard-style title, dim subtitle.
+struct ScreenTitle: View {
+    var eyebrow: String = "NeonScore"
+    let title: String
+    var subtitle: String? = nil
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(eyebrow.uppercased()).font(NF.label(11, .heavy)).tracking(3.2).foregroundStyle(Neon.gradient)
+            Text(title.uppercased()).font(NF.title(48, .black)).tracking(1).foregroundStyle(.white)
+                .lineLimit(1).minimumScaleFactor(0.7).padding(.top, -2)
+            if let subtitle {
+                Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim).lineLimit(1).padding(.top, 1)
+            }
+        }
+    }
+}
+
+/// Header used at the top of every tab.
 struct ScreenHeader: View {
     let title: String
     var subtitle: String? = nil
     var body: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title.uppercased()).font(NF.display(40, .black)).tracking(2).foregroundStyle(Neon.gradient)
-                if let subtitle { Text(subtitle).font(NF.label(14, .semibold)).foregroundStyle(Neon.textDim) }
-            }
-            Spacer()
+            ScreenTitle(title: title, subtitle: subtitle)
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
     }
@@ -51,7 +65,7 @@ struct FavoritesView: View {
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20)
                             }
                             if loading && games.isEmpty {
-                                ProgressView().tint(Neon.cyan).padding(.top, 40)
+                                SkeletonList(count: 3, height: 96)
                             } else {
                                 section("Live now", liveGames)
                                 section("Coming up", upcomingGames)
@@ -62,7 +76,7 @@ struct FavoritesView: View {
                             }
                         }
                     }
-                    .padding(.vertical, 10).padding(.bottom, 24)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
                 }
                 .refreshable { await reload() }
             }
@@ -141,14 +155,14 @@ struct StandingsView: View {
                     VStack(spacing: 18) {
                         ScreenHeader(title: "Standings", subtitle: sport.fullName)
                         SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
-                        if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
+                        if loading { SkeletonList(count: 3, height: 220) }
                         else if groups.isEmpty {
                             Text(failed ? "Couldn't load standings." : "No standings available.")
                                 .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50)
                         }
-                        ForEach(groups) { g in groupCard(g) }
+                        ForEach(Array(groups.enumerated()), id: \.element.id) { i, g in groupCard(g, index: i) }
                     }
-                    .padding(.vertical, 10).padding(.bottom, 24)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
                 }
                 .refreshable { await load() }
             }
@@ -160,56 +174,79 @@ struct StandingsView: View {
         }
     }
 
-    private func groupCard(_ g: StandingGroup) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(text: g.name)
-            HStack {
-                Text("#").frame(width: 26, alignment: .leading)
-                Text(sport.isTennis ? "PLAYER" : "TEAM")
-                Spacer()
-                ForEach(g.columns, id: \.self) { Text($0).frame(width: 44, alignment: .trailing) }
+    private func groupCard(_ g: StandingGroup, index: Int) -> some View {
+        let colW: CGFloat = g.columns.count >= 5 ? 40 : 50
+        return VStack(alignment: .leading, spacing: 4) {
+            SectionTitle(text: g.name, trailing: "\(g.rows.count) \(sport.isTennis ? "players" : "teams")")
+                .padding(.bottom, 4)
+            HStack(spacing: 8) {
+                Text("#").frame(width: 24, alignment: .center)
+                Text(sport.isTennis ? "PLAYER" : "TEAM").frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 34)
+                ForEach(g.columns, id: \.self) { Text($0).frame(width: colW, alignment: .trailing) }
             }
-            .font(NF.label(11, .heavy)).tracking(0.6).foregroundStyle(Neon.cyan)
-            .padding(.horizontal, 6)
+            .font(NF.label(11, .heavy)).tracking(0.8).foregroundStyle(Neon.cyan)
+            .padding(.horizontal, 8).padding(.bottom, 2)
+            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             ForEach(Array(g.rows.enumerated()), id: \.element.id) { idx, r in
-                rowView(r, index: idx, total: g.rows.count)
+                rowView(r, index: idx, total: g.rows.count, colW: colW)
                 if sport == .nba && g.rows.count >= 14 && (idx == 5 || idx == 9) {
                     HStack(spacing: 8) {
-                        Rectangle().fill(Neon.magenta.opacity(0.5)).frame(height: 1)
-                        Text(idx == 5 ? "PLAYOFF LINE" : "PLAY-IN LINE").font(NF.label(10, .heavy)).tracking(1).foregroundStyle(Neon.magenta.opacity(0.8))
-                        Rectangle().fill(Neon.magenta.opacity(0.5)).frame(height: 1)
+                        Rectangle().fill((idx == 5 ? Neon.cyan : Neon.gold).opacity(0.5)).frame(height: 1)
+                        Text(idx == 5 ? "PLAYOFFS" : "PLAY-IN").font(NF.label(10, .heavy)).tracking(1.2)
+                            .foregroundStyle((idx == 5 ? Neon.cyan : Neon.gold).opacity(0.85))
+                        Rectangle().fill((idx == 5 ? Neon.cyan : Neon.gold).opacity(0.5)).frame(height: 1)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                 }
             }
         }
-        .neonCard()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .neonCard(padding: 12)
         .padding(.horizontal, 16)
+        .appear(index)
     }
 
-    @ViewBuilder private func rowView(_ r: StandingRow, index: Int, total: Int) -> some View {
+    private func zoneColor(index: Int, total: Int) -> Color? {
+        if sport == .nba && total >= 14 {
+            if index < 6 { return Neon.cyan }
+            if index < 10 { return Neon.gold }
+            return nil
+        }
+        return index == 0 ? Neon.gold : nil
+    }
+
+    @ViewBuilder private func rowView(_ r: StandingRow, index: Int, total: Int, colW: CGFloat) -> some View {
         let fav = store.favoriteTeams.contains("\(sport.rawValue):\(r.id)")
-        let content = HStack(spacing: 10) {
-            Text("\(r.rank)").font(NF.display(18, .heavy))
-                .foregroundStyle(r.rank <= 3 ? Neon.gold : Neon.textDim)
-                .frame(width: 26, alignment: .leading)
-            LogoView(url: r.logo, fallback: r.short, size: 28, sport: sport.hasTeams ? sport : nil, teamId: r.id)
-            Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(NF.body(15, .semibold)).lineLimit(1)
-            if fav { Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(Neon.magenta) }
-            Spacer()
-            ForEach(Array(r.values.enumerated()), id: \.offset) { _, v in
-                Text(v).font(NF.label(14, .semibold)).frame(width: 44, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
+        let zone = zoneColor(index: index, total: total)
+        let content = HStack(spacing: 8) {
+            Text("\(r.rank)").font(NF.title(20, .heavy))
+                .foregroundStyle(zone ?? Neon.textDim)
+                .frame(width: 24, alignment: .center)
+            LogoView(url: r.logo, fallback: r.short, size: 26, sport: sport.hasTeams ? sport : nil, teamId: r.id)
+            HStack(spacing: 5) {
+                Text(sport.isTennis ? r.name : (r.short.isEmpty ? r.name : r.short)).font(NF.body(15, .bold)).lineLimit(1).minimumScaleFactor(0.75)
+                if fav { Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Neon.magenta) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            ForEach(Array(r.values.enumerated()), id: \.offset) { i, v in
+                Text(v).font(NF.label(14, i == 0 ? .heavy : .semibold))
+                    .foregroundStyle(i == 0 ? Color.white : Color.white.opacity(0.78))
+                    .frame(width: colW, alignment: .trailing).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .padding(.horizontal, 6).padding(.vertical, 7)
-        .background(fav ? Neon.magenta.opacity(0.12) : (index % 2 == 1 ? Color.white.opacity(0.035) : Color.clear),
+        .padding(.horizontal, 8).padding(.vertical, 8)
+        .background(fav ? Neon.magenta.opacity(0.14) : (index % 2 == 1 ? Color.white.opacity(0.04) : Color.clear),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(alignment: .leading) {
+            if let zone { Capsule().fill(zone).frame(width: 3).padding(.vertical, 6) }
+        }
+        .contentShape(Rectangle())
         if sport.hasTeams {
             NavigationLink(value: TeamInfo(sport: sport, teamId: r.id, name: r.name, short: r.short, logo: r.logo)) { content }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
         } else {
             NavigationLink(value: PlayerInfo(sport: sport, playerId: r.id, name: r.name)) { content }
-                .buttonStyle(.plain)
+                .buttonStyle(PressStyle())
         }
     }
 
@@ -227,6 +264,7 @@ struct NewsView: View {
     @State private var sport: Sport = .nba
     @State private var articles: [Article] = []
     @State private var loading = true
+    @State private var previewOn = false
 
     var body: some View {
         NavigationStack {
@@ -236,23 +274,25 @@ struct NewsView: View {
                     VStack(spacing: 16) {
                         ScreenHeader(title: "News", subtitle: "Top stories · \(sport.title)")
                         SportPicker(selection: $sport) { _ in Sfx.play(.tick); Haptic.tap(); Task { await load() } }
-                        if loading { ProgressView().tint(Neon.cyan).padding(.top, 50) }
+                        if loading { SkeletonCard(height: 250).padding(.horizontal, 16); SkeletonList(count: 3, height: 98) }
                         else if articles.isEmpty { Text("No news right now.").font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 50) }
                         if let first = articles.first {
                             NavigationLink(value: first) { hero(first) }.buttonStyle(PressStyle())
                         }
-                        ForEach(articles.dropFirst()) { a in
-                            NavigationLink(value: a) { compact(a) }.buttonStyle(PressStyle())
+                        ForEach(Array(articles.dropFirst().enumerated()), id: \.element.id) { i, a in
+                            NavigationLink(value: a) { compact(a) }.buttonStyle(PressStyle()).appear(i)
                         }
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10).padding(.bottom, 24)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
                 }
                 .refreshable { await load() }
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Article.self) { ArticleView(article: $0) }
             .task { await load() }
+            .onAppear { if !articles.isEmpty { withAnimation(.easeIn(duration: 0.6).delay(0.5)) { previewOn = true } } }
+            .onDisappear { previewOn = false }
         }
     }
 
@@ -270,13 +310,18 @@ struct NewsView: View {
             .frame(height: 250)
             .overlay { RemoteImage(url: a.image) }
             .overlay {
+                if a.isVideo, previewOn, let v = a.videoURL {
+                    MutedPreview(url: v).transition(.opacity)
+                }
+            }
+            .overlay {
                 LinearGradient(colors: [.clear, Color.black.opacity(0.9)], startPoint: .center, endPoint: .bottom)
             }
             .overlay(alignment: .bottomLeading) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(a.isVideo ? "WATCH" : "TOP STORY").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.black)
                         .padding(.horizontal, 8).padding(.vertical, 3).background(Neon.cyan, in: Capsule())
-                    Text(a.headline).font(NF.display(26, .heavy)).multilineTextAlignment(.leading)
+                    Text(a.headline).font(NF.title(30, .black)).tracking(0.3).multilineTextAlignment(.leading)
                         .lineLimit(3).minimumScaleFactor(0.8)
                     if let d = a.published { Text(d.formatted(.relative(presentation: .named))).font(NF.label(12, .semibold)).foregroundStyle(Neon.magenta) }
                 }
@@ -310,8 +355,11 @@ struct NewsView: View {
         loading = true
         let requested = sport
         let result = (try? await ESPNService.shared.news(requested)) ?? []
+        previewOn = false
         if requested == sport { articles = result }
         loading = false
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        withAnimation(.easeIn(duration: 0.6)) { previewOn = !articles.isEmpty }
     }
 }
 
@@ -363,7 +411,7 @@ struct SearchView: View {
                         sportChips
                         if mode == 0 { teamsGrid } else { playersList }
                     }
-                    .padding(.vertical, 10).padding(.bottom, 24)
+                    .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 90)
                 }
                 .scrollDismissesKeyboard(.immediately)
             }
@@ -397,7 +445,7 @@ struct SearchView: View {
                 Button { Haptic.tap(); withAnimation(.snappy) { mode = i } } label: {
                     HStack(spacing: 6) {
                         Image(systemName: i == 0 ? "shield.lefthalf.filled" : "person.fill").font(.system(size: 12, weight: .bold))
-                        Text(title).font(NF.label(13, .heavy)).tracking(0.8)
+                        Text(title.uppercased()).font(NF.title(16, .heavy)).tracking(1)
                     }
                     .foregroundStyle(mode == i ? Color.black : Color.white.opacity(0.8))
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
@@ -443,7 +491,7 @@ struct SearchView: View {
     private func chip(_ title: String, _ s: Sport?) -> some View {
         let on = sportFilter == s
         return Button { Haptic.tap(); withAnimation(.snappy) { sportFilter = s } } label: {
-            Text(title).font(NF.label(13, .heavy)).tracking(0.8)
+            Text(title.uppercased()).font(NF.title(16, .heavy)).tracking(1)
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .foregroundStyle(on ? Color.black : Color.white.opacity(0.85))
                 .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
@@ -501,7 +549,7 @@ struct SearchView: View {
                 } else {
                     SectionTitle(text: "Recent", trailing: "Clear")
                         .onTapGesture { recentData = "" }
-                    ForEach(recents) { p in playerRow(p) }
+                    ForEach(Array(recents.enumerated()), id: \.element.id) { i, p in playerRow(p).appear(i) }
                 }
             } else if searching && shownPlayers.isEmpty {
                 ProgressView().tint(Neon.cyan).padding(.top, 40)
@@ -510,7 +558,7 @@ struct SearchView: View {
                     .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 40)
             } else {
                 SectionTitle(text: "Players", trailing: "\(shownPlayers.count) results")
-                ForEach(shownPlayers) { p in playerRow(p) }
+                ForEach(Array(shownPlayers.enumerated()), id: \.element.id) { i, p in playerRow(p).appear(i) }
             }
         }
         .padding(.horizontal, 16)

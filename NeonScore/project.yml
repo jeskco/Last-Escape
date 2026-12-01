@@ -41,6 +41,9 @@ targets:
           - BarlowSemiCondensed-Medium.ttf
           - BarlowSemiCondensed-Regular.ttf
           - BarlowSemiCondensed-SemiBold.ttf
+          - BigShouldersDisplay-Black.ttf
+          - BigShouldersDisplay-ExtraBold.ttf
+          - BigShouldersDisplay-Bold.ttf
         UIBackgroundModes: [fetch]
         BGTaskSchedulerPermittedIdentifiers: [com.jesk.neonscore.refresh]
     dependencies:

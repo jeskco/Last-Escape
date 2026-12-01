@@ -18,29 +18,39 @@ struct RootView: View {
 struct SportPicker: View {
     @Binding var selection: Sport
     var onChange: (Sport) -> Void
+    @Namespace private var ns
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 ForEach(Sport.allCases) { sport in
                     let on = selection == sport
                     Button {
                         selection = sport
                         onChange(sport)
                     } label: {
-                        HStack(spacing: 7) {
-                            Image(systemName: sport.symbol).font(.system(size: 14, weight: .bold))
-                            Text(sport.title).font(NF.label(15, .heavy)).tracking(0.5)
+                        HStack(spacing: 6) {
+                            Image(systemName: sport.symbol).font(.system(size: 13, weight: .bold))
+                            Text(sport.title.uppercased()).font(NF.title(17, .heavy)).tracking(1)
                         }
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .foregroundStyle(on ? Color.black : Color.white)
-                        .background(on ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
-                        .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.12), lineWidth: 1))
-                        .shadow(color: on ? Neon.cyan.opacity(0.35) : .clear, radius: 10)
+                        .padding(.horizontal, 15).padding(.vertical, 8)
+                        .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
+                        .background {
+                            ZStack {
+                                Capsule().fill(Color.white.opacity(0.07))
+                                Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
+                                if on {
+                                    Capsule().fill(Neon.gradient)
+                                        .shadow(color: Neon.cyan.opacity(0.35), radius: 9)
+                                        .matchedGeometryEffect(id: "sportPill", in: ns)
+                                }
+                            }
+                        }
                     }
                     .buttonStyle(PressStyle())
                 }
             }
+            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
             .padding(.horizontal, 16)
             .padding(.vertical, 4)
         }
