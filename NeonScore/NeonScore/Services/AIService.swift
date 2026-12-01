@@ -56,7 +56,11 @@ enum AIService {
         get { AIProvider(rawValue: UserDefaults.standard.string(forKey: "aiProvider") ?? "") ?? .gemini }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "aiProvider") }
     }
-    static func key(for p: AIProvider) -> String { (Secrets.get(p.keyName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+    static func key(for p: AIProvider) -> String {
+        let saved = (Secrets.get(p.keyName) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !saved.isEmpty { return saved }
+        return p == .gemini ? BuiltInKeys.gemini : ""
+    }
     static var key: String { key(for: provider) }
     static var hasKey: Bool { !key.isEmpty }
     static var claudeModel: String { UserDefaults.standard.string(forKey: "aiModel") ?? "claude-sonnet-5-5" }

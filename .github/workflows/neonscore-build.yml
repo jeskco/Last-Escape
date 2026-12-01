@@ -19,6 +19,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
         run: brew install xcodegen
+      - name: Embed AI key from repository secret (never committed)
+        env:
+          GEMINI_KEY: ${{ secrets.GEMINI_KEY }}
+        run: |
+          if [ -n "$GEMINI_KEY" ]; then
+            printf 'enum BuiltInKeys { static let gemini = "%s" }\n' "$GEMINI_KEY" > NeonScore/Services/BuiltInKeys.swift
+            echo "Embedded Gemini key"
+          else
+            echo "No GEMINI_KEY secret set; building without a built-in key"
+          fi
       - name: Download team logos (bundled offline)
         run: ./scripts/fetch_logos.sh
       - name: Build (with Live Activities)
