@@ -95,30 +95,50 @@ enum AIService {
         return text
     }
 
+    /// Tried in order; a model Google has retired (404) just moves on to the next one.
+    private static var geminiModels: [String] {
+        var list = ["gemini-3.8-flash", "gemini-flash-latest", "gemini-2.5-flash"]
+        if let custom = UserDefaults.standard.string(forKey: "geminiModel"), !custom.isEmpty { list.insert(custom, at: 0) }
+        return list
+    }
+
     private static func askGemini(system: String, prompt: String, maxTokens: Int) async throws -> String {
-        guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(geminiModel):generateContent") else { throw AIError.noKey }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.timeoutInterval = 60
-        req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
-        req.setValue("application/json", forHTTPHeaderField: "content-type")
-        let body: [String: Any] = [
-            "systemInstruction": ["parts": [["text": system]]],
-            "contents": [["role": "user", "parts": [["text": prompt]]]],
-            "generationConfig": ["maxOutputTokens": max(maxTokens, 900), "temperature": 0.6,
-                                 "thinkingConfig": ["thinkingBudget": 0]]
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        let json = JSON(try? JSONSerialization.jsonObject(with: data))
-        guard code == 200 else {
-            let c = (code == 400 || code == 403) && (json["error"]["message"].string ?? "").lowercased().contains("key") ? 401 : code
-            throw AIError.http(c, json["error"]["message"].string ?? "")
+        var lastError: Error = AIError.noKey
+        for model in geminiModels {
+            guard let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent") else { continue }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.timeoutInterval = 60
+            req.setValue(key, forHTTPHeaderField: "x-goog-api-key")
+            req.setValue("application/json", forHTTPHeaderField: "content-type")
+            let body: [String: Any] = [
+                "systemInstruction": ["parts": [["text": system]]],
+                "contents": [["role": "user", "parts": [["text": prompt]]]],
+                "generationConfig": ["maxOutputTokens": max(maxTokens, 2048), "temperature": 0.6]
+            ]
+            req.httpBody = try JSONSerialization.data(withJSONObject: body)
+            do {
+                let (data, resp) = try await URLSession.shared.data(for: req)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                let json = JSON(try? JSONSerialization.jsonObject(with: data))
+                let msg = json["error"]["message"].string ?? ""
+                if code == 200 {
+                    let text = json["candidates"][0]["content"]["parts"].array.compactMap { $0["text"].string }.joined()
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !text.isEmpty { return text }
+                    lastError = AIError.empty
+                    continue
+                }
+                let keyProblem = (code == 400 || code == 403) && msg.lowercased().contains("key")
+                lastError = AIError.http(keyProblem ? 401 : code, msg)
+                if keyProblem || code == 429 { throw lastError }   // another model won't help
+                continue                                           // 404 / 400 on this model: try the next
+            } catch let e as AIError {
+                throw e
+            } catch {
+                lastError = error
+            }
         }
-        let text = json["candidates"][0]["content"]["parts"].array.compactMap { $0["text"].string }.joined()
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { throw AIError.empty }
-        return text
+        throw lastError
     }
 }
