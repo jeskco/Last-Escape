@@ -255,6 +255,8 @@ struct TeamInfo: Identifiable, Hashable {
     var name: String
     var short: String
     var logo: URL?
+    var color: String? = nil
+    var alt: String? = nil
 }
 
 struct StatLine: Identifiable, Hashable {

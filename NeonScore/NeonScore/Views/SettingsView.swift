@@ -2,7 +2,9 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("bgVideo") private var bgVideo = true
+    @AppStorage("bgVideo2") private var bgVideo = false
+    @State private var showTeamPicker = false
+    @State private var themeName = ThemeStore.chosenName
     @AppStorage("bgTheme") private var bgTheme = "aurora"
     @AppStorage("sfx") private var sfx = true
     @AppStorage("uiSounds") private var uiSounds = true
@@ -15,6 +17,8 @@ struct SettingsView: View {
                 NeonBackground()
                 ScrollView {
                     VStack(spacing: 16) {
+                        teamThemeCard
+
                         VStack(spacing: 0) {
                             toggle("Animated background", "play.rectangle.fill", $bgVideo)
                             divider
@@ -78,6 +82,32 @@ struct SettingsView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onDisappear { ThemeStore.shared.apply() }
+    }
+
+    private var teamThemeCard: some View {
+        let (p, q) = ThemeStore.chosenColors()
+        return Button { Haptic.tap(); showTeamPicker = true } label: {
+            HStack(spacing: 14) {
+                HStack(spacing: -8) {
+                    Circle().fill(p).frame(width: 30, height: 30).overlay(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 2))
+                    Circle().fill(q).frame(width: 30, height: 30).overlay(Circle().strokeBorder(Color.black.opacity(0.4), lineWidth: 2))
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("FAVORITE TEAM THEME").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim)
+                    Text(themeName.isEmpty ? "Soft black · no team" : themeName).font(NF.title(22, .heavy)).tracking(0.3)
+                    Text("Accent colors follow your team. Applies when you close settings.").font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold)).foregroundStyle(Neon.textFaint)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(PressStyle())
+        .sheet(isPresented: $showTeamPicker, onDismiss: { themeName = ThemeStore.chosenName }) { TeamThemePicker() }
     }
 
     private func themeCard(_ title: String, _ key: String, _ colors: [Color]) -> some View {

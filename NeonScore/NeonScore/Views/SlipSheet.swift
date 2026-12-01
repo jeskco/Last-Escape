@@ -5,6 +5,7 @@ struct SlipSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var store = ParlayStore.shared
     var onDone: () -> Void = {}
+    @State private var open: Set<String> = []
 
     private let glassBlue = Color.white
 
@@ -130,8 +131,29 @@ struct SlipSheet: View {
                 chip("MOVE", d == 0 ? "–" : (d > 0 ? "▲\(d)" : "▼\(abs(d))"))
                 if let w = l.won { chip("RESULT", w ? "WON" : "LOST") }
             }
-            if isProp, let sp = l.sportEnum, l.yes { LegForm(name: split[0], sport: sp, ticker: l.ticker, label: split[1]) }
-            PickInsightView(leg: l, accent: Color.white)
+            let isOpen = open.contains(l.id)
+            Button {
+                Haptic.tap()
+                withAnimation(.snappy(duration: 0.25)) { if isOpen { open.remove(l.id) } else { open.insert(l.id) } }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles").font(.system(size: 12, weight: .bold))
+                    Text(isOpen ? "HIDE AI TAKE & LAST 5" : "SHOW AI TAKE & LAST 5").font(NF.title(14, .heavy)).tracking(1)
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .heavy)).rotationEffect(.degrees(isOpen ? 180 : 0))
+                }
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 14).frame(height: 38)
+                .background(Color.white.opacity(0.08), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            if isOpen {
+                VStack(alignment: .leading, spacing: 10) {
+                    if isProp, let sp = l.sportEnum, l.yes { LegForm(name: split[0], sport: sp, ticker: l.ticker, label: split[1]) }
+                    PickInsightView(leg: l, accent: Color.white)
+                }
+                .transition(.opacity)
+            }
         }
         .padding(14))
     }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @State private var tab = 0
+    @ObservedObject private var theme = ThemeStore.shared
     private let items: [(String, String)] = [
         ("Scores", "bolt.fill"), ("Favorites", "star.fill"), ("Standings", "list.number"),
         ("News", "newspaper.fill"), ("Parlay", "ticket.fill"), ("Search", "magnifyingglass")
@@ -12,7 +13,7 @@ struct RootView: View {
             Neon.black.ignoresSafeArea()
             // Only the visible tab is alive: hidden tabs no longer burn CPU, memory or animations.
             page(tab)
-                .id(tab)
+                .id("\(tab)-\(theme.version)")
                 .environment(\.tabActive, true)
                 .transition(.opacity)
         }
@@ -22,6 +23,7 @@ struct RootView: View {
             FloatingTabBar(tab: tab, items: items) { i in
                 tab = i
             }
+            .id(theme.version)
         }
     }
 

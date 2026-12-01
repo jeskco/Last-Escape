@@ -74,7 +74,7 @@ final class ExpandController<Item: Equatable>: ObservableObject {
     }
 
     private func resume() {
-        if UserDefaults.standard.object(forKey: "bgVideo") as? Bool ?? true { AmbientPlayer.shared.setActive(true) }
+        if UserDefaults.standard.object(forKey: "bgVideo2") as? Bool ?? false { AmbientPlayer.shared.setActive(true) }
     }
 }
 

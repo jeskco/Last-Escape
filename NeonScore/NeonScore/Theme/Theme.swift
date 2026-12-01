@@ -6,19 +6,77 @@ import UIKit
 // MARK: - Palette
 
 enum Neon {
-    static let cyan = Color(red: 0.0, green: 0.90, blue: 1.0)
-    static let magenta = Color(red: 1.0, green: 0.17, blue: 0.84)
-    static let violet = Color(red: 0.47, green: 0.35, blue: 1.0)
+    // Accents follow the favorite team picked in Settings (two colors). Neutral silver until a team is chosen.
+    static var cyan: Color { ThemeStore.primary }
+    static var magenta: Color { ThemeStore.secondary }
+    static var violet: Color { ThemeStore.primary.opacity(0.85) }
     static let gold = Color(red: 1.0, green: 0.78, blue: 0.29)
     static let win = Color(red: 0.22, green: 0.95, blue: 0.63)
     static let loss = Color(red: 1.0, green: 0.33, blue: 0.42)
-    static let black = Color(red: 0.02, green: 0.02, blue: 0.04)
-    static let surface = Color(red: 0.07, green: 0.07, blue: 0.11)
-    static let surfaceHigh = Color(red: 0.11, green: 0.11, blue: 0.17)
+    // Soft black
+    static let black = Color(red: 0.055, green: 0.055, blue: 0.065)
+    static let surface = Color(red: 0.105, green: 0.105, blue: 0.12)
+    static let surfaceHigh = Color(red: 0.15, green: 0.15, blue: 0.17)
     static let textDim = Color.white.opacity(0.62)
     static let textFaint = Color.white.opacity(0.38)
-    static let gradient = LinearGradient(colors: [cyan, magenta], startPoint: .leading, endPoint: .trailing)
-    static let gradientDiag = LinearGradient(colors: [cyan, violet, magenta], startPoint: .topLeading, endPoint: .bottomTrailing)
+    static var gradient: LinearGradient { LinearGradient(colors: [cyan, magenta], startPoint: .leading, endPoint: .trailing) }
+    static var gradientDiag: LinearGradient { LinearGradient(colors: [cyan, magenta], startPoint: .topLeading, endPoint: .bottomTrailing) }
+}
+
+/// Holds the favorite-team accent pair. Changes are applied (and the UI rebuilt) when `apply()` runs.
+final class ThemeStore: ObservableObject {
+    static let shared = ThemeStore()
+    @Published var version = 0
+
+    private static let d = UserDefaults.standard
+    static var primary: Color = load("themeP", fallback: Color(red: 0.86, green: 0.88, blue: 0.93), fromPrimary: nil)
+    static var secondary: Color = load("themeS", fallback: Color(red: 0.55, green: 0.60, blue: 0.70), fromPrimary: nil)
+
+    /// What is stored right now (may be newer than what is displayed until apply()).
+    static var chosenName: String { d.string(forKey: "themeTeamName") ?? "" }
+    static var chosenID: String { d.string(forKey: "themeTeamID") ?? "" }
+    static func chosenColors() -> (Color, Color) {
+        (load("themeP", fallback: Color(red: 0.86, green: 0.88, blue: 0.93), fromPrimary: nil),
+         load("themeS", fallback: Color(red: 0.55, green: 0.60, blue: 0.70), fromPrimary: nil))
+    }
+
+    private static func load(_ key: String, fallback: Color, fromPrimary: Color?) -> Color {
+        guard let hex = d.string(forKey: key), let c = bright(hex) else { return fallback }
+        return c
+    }
+
+    /// Team colors are often near black: lift them so they read on the soft black UI.
+    static func bright(_ hex: String?) -> Color? {
+        guard var h = hex?.trimmingCharacters(in: .whitespaces), !h.isEmpty else { return nil }
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        var r = Double((v >> 16) & 0xFF) / 255, g = Double((v >> 8) & 0xFF) / 255, b = Double(v & 0xFF) / 255
+        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        if lum < 0.42 {
+            let t = min(1.0, (0.42 - lum) / (1 - lum) + 0.1)
+            r += (1 - r) * t; g += (1 - g) * t; b += (1 - b) * t
+        }
+        return Color(red: r, green: g, blue: b)
+    }
+
+    func choose(_ t: TeamInfo?) {
+        let d = UserDefaults.standard
+        guard let t else {
+            d.removeObject(forKey: "themeP"); d.removeObject(forKey: "themeS")
+            d.removeObject(forKey: "themeTeamName"); d.removeObject(forKey: "themeTeamID"); return
+        }
+        let p = t.color ?? "ffffff"
+        var s = t.alt ?? "ffffff"
+        if s.lowercased() == p.lowercased() { s = "ffffff" }
+        d.set(p, forKey: "themeP"); d.set(s, forKey: "themeS")
+        d.set(t.name, forKey: "themeTeamName"); d.set(t.id, forKey: "themeTeamID")
+    }
+
+    func apply() {
+        Self.primary = Self.load("themeP", fallback: Color(red: 0.86, green: 0.88, blue: 0.93), fromPrimary: nil)
+        Self.secondary = Self.load("themeS", fallback: Color(red: 0.55, green: 0.60, blue: 0.70), fromPrimary: nil)
+        version += 1
+    }
 }
 
 // MARK: - Fonts (Barlow family bundled in the app)
@@ -263,7 +321,7 @@ extension EnvironmentValues {
 
 struct NeonBackground: View {
     var sport: Sport? = nil
-    @AppStorage("bgVideo") private var bgVideo = true
+    @AppStorage("bgVideo2") private var bgVideo = false
     @AppStorage("bgTheme") private var bgTheme = "aurora"
     @Environment(\.scenePhase) private var phase
     @Environment(\.tabActive) private var tabActive
@@ -271,22 +329,17 @@ struct NeonBackground: View {
     var body: some View {
         ZStack {
             Neon.black
-            if bgVideo && tabActive {
-                AmbientVideoView().opacity(0.62)
-            } else if let img = Art.image("bg_home") {
-                GeometryReader { g in
-                    Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.5)
-                }
-            }
+            if bgVideo && tabActive { AmbientVideoView().opacity(0.30) }
+            // soft glow in the two team colors
+            RadialGradient(colors: [Neon.cyan.opacity(0.20), .clear], center: .topLeading, startRadius: 10, endRadius: 420)
+            RadialGradient(colors: [Neon.magenta.opacity(0.14), .clear], center: .bottomTrailing, startRadius: 10, endRadius: 460)
             if let sport, let img = Art.backdrop(sport) {
                 GeometryReader { g in
                     Image(uiImage: img).resizable().scaledToFill()
-                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.16)
+                        .frame(width: g.size.width, height: g.size.height).clipped().opacity(0.08)
                 }
             }
-            LinearGradient(colors: [Neon.black.opacity(0.62), Neon.black.opacity(0.18), Neon.black.opacity(0.78)],
-                           startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [Neon.black.opacity(0.5), Neon.black.opacity(0.1), Neon.black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
         }
         .ignoresSafeArea()
         .onAppear {

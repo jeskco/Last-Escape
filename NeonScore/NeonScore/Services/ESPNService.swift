@@ -377,7 +377,8 @@ struct ESPNService {
             guard let id = team["id"].string, let name = team["displayName"].string else { return nil }
             return TeamInfo(sport: sport, teamId: id, name: name,
                             short: team["abbreviation"].string ?? "",
-                            logo: team["logos"][0]["href"].url)
+                            logo: team["logos"][0]["href"].url,
+                            color: team["color"].string, alt: team["alternateColor"].string)
         }
     }
 
