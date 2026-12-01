@@ -93,22 +93,18 @@ struct SportPicker: View {
                     selection = sport
                     onChange(sport)
                 } label: {
-                    ZStack {
-                        Image(systemName: sport.symbol).font(.system(size: 21, weight: .bold))
-                        if sport == .atp || sport == .wta {
-                            Text(sport == .atp ? "♂" : "♀").font(.system(size: 11, weight: .heavy))
-                                .offset(x: 14, y: 11)
-                        }
-                    }
-                    .frame(maxWidth: .infinity).frame(height: 44)
-                    .foregroundStyle(on ? Color.black : Color.white.opacity(0.9))
+                    LeagueLogo(sport: sport)
+                    .frame(maxWidth: .infinity).frame(height: 46)
+                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.85))
+                    .opacity(on ? 1 : 0.72)
                     .background {
                         ZStack {
                             Capsule().fill(Color.white.opacity(0.07))
                             Capsule().strokeBorder(Color.white.opacity(0.11), lineWidth: 1)
                             if on {
-                                Capsule().fill(Neon.gradient)
-                                    .shadow(color: Neon.cyan.opacity(0.35), radius: 9)
+                                Capsule().fill(Neon.cyan.opacity(0.16))
+                                    .overlay(Capsule().strokeBorder(Neon.cyan, lineWidth: 1.4))
+                                    .shadow(color: Neon.cyan.opacity(0.35), radius: 8)
                                     .matchedGeometryEffect(id: "sportPill", in: ns)
                             }
                         }
@@ -121,5 +117,30 @@ struct SportPicker: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.82), value: selection)
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
+    }
+}
+
+
+/// The league's own logo (loaded once, cached); falls back to the sport symbol if it can't load.
+struct LeagueLogo: View {
+    let sport: Sport
+    private var url: URL? {
+        let key: String
+        switch sport { case .nba: key = "nba"; case .nfl: key = "nfl"; case .mlb: key = "mlb"; case .nhl: key = "nhl"; case .atp: key = "atp"; case .wta: key = "wta" }
+        return URL(string: "https://a.espncdn.com/i/teamlogos/leagues/500/\(key).png")
+    }
+    var body: some View {
+        AsyncImage(url: url) { phase in
+            if let img = phase.image {
+                img.resizable().scaledToFit().padding(.vertical, 6).padding(.horizontal, 4)
+            } else {
+                ZStack {
+                    Image(systemName: sport.symbol).font(.system(size: 20, weight: .bold))
+                    if sport == .atp || sport == .wta {
+                        Text(sport == .atp ? "♂" : "♀").font(.system(size: 11, weight: .heavy)).offset(x: 13, y: 10)
+                    }
+                }
+            }
+        }
     }
 }
