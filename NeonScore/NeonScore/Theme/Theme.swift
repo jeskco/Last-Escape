@@ -473,6 +473,20 @@ struct FadeInModifier: ViewModifier {
 }
 extension View { func fadeIn(_ i: Int = 0) -> some View { modifier(FadeInModifier(index: i)) } }
 
+/// Gentle entrance: fades in while settling up a few points, staggered. GPU-only (opacity, offset, scale).
+struct RiseInModifier: ViewModifier {
+    var index: Int
+    @State private var shown = false
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .scaleEffect(shown ? 1 : 0.97)
+            .onAppear { withAnimation(.easeOut(duration: 0.42).delay(0.05 + Double(min(index, 9)) * 0.045)) { shown = true } }
+    }
+}
+extension View { func riseIn(_ i: Int = 0) -> some View { modifier(RiseInModifier(index: i)) } }
+
 struct Shimmer: ViewModifier {
     @State private var phase: CGFloat = -1
     func body(content: Content) -> some View {

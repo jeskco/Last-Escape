@@ -55,6 +55,9 @@ struct ScoresView: View {
         return Array((live + fav + soon + rest).prefix(5))
     }
 
+    /// Changes only when the set of games on screen changes (new day, sport, filter, hero) - never on a score tick.
+    private var gridKey: String { store.matches.map(\.id).joined(separator: ",") + "|" + filter.rawValue + "|" + (hero?.id ?? "") }
+
     private var hero: Match? { featured.indices.contains(heroIndex) ? featured[heroIndex] : featured.first }
     private var gridMatches: [Match] { visible.filter { $0.id != hero?.id } }
 
@@ -75,15 +78,18 @@ struct ScoresView: View {
             ZStack {
                 NeonBackground(sport: store.sport)
                 VStack(spacing: 12) {
-                    VStack(spacing: 4) {
+                    VStack(spacing: 2) {
                         header
                         SportPicker(selection: Binding(get: { store.sport }, set: { _ in }), onChange: { s in
                             Sfx.play(.app); Haptic.tap(); filter = .all; heroIndex = 0; close(animated: false); store.select(s)
                         }, inset: 0)
                     }
-                    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 8)
-                    .glassTile(radius: 28)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 20)
+                    .background(alignment: .top) {
+                        // blends into the screen: no card, just a soft fade behind the top band
+                        LinearGradient(colors: [Neon.black.opacity(0.78), Neon.black.opacity(0.45), .clear], startPoint: .top, endPoint: .bottom)
+                            .padding(.horizontal, -20).padding(.bottom, -14).ignoresSafeArea(edges: .top)
+                    }
                     controls
                     ZStack {
                         homeBody
@@ -95,7 +101,7 @@ struct ScoresView: View {
                     .onPreferenceChange(FramesKey.self) { frames = $0 }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .padding(.bottom, 66)
+                .padding(.bottom, 74)
                 .animation(.easeInOut(duration: 0.3), value: store.sport)
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -215,23 +221,31 @@ struct ScoresView: View {
                 let more = all.count - shown.count
                 VStack(spacing: gap) {
                     if let h = hero { heroCard(h, height: heroH) }
-                    if visible.isEmpty || (all.isEmpty && hero != nil && filter != .all && !visible.contains(where: { $0.id == hero?.id })) {
-                        Text(emptyText).font(NF.body(15, .medium)).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        let cells: [GridCell] = shown.map { .game($0) } + (more > 0 ? [.more(more)] : [])
-                        let chunks = stride(from: 0, to: cells.count, by: 2).map { Array(cells[$0..<min($0 + 2, cells.count)]) }
-                        ForEach(Array(chunks.enumerated()), id: \.offset) { _, pair in
-                            HStack(spacing: gap) {
-                                ForEach(pair) { cell in cellView(cell) }
-                                if pair.count == 1 { Color.clear.frame(maxWidth: .infinity) }
+                    Group {
+                        if visible.isEmpty || (all.isEmpty && hero != nil && filter != .all && !visible.contains(where: { $0.id == hero?.id })) {
+                            Text(emptyText).font(NF.body(15, .medium)).foregroundStyle(Neon.textDim).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else {
+                            let cells: [GridCell] = shown.map { .game($0) } + (more > 0 ? [.more(more)] : [])
+                            let chunks = stride(from: 0, to: cells.count, by: 2).map { Array(cells[$0..<min($0 + 2, cells.count)]) }
+                            VStack(spacing: gap) {
+                                ForEach(Array(chunks.enumerated()), id: \.offset) { r, pair in
+                                    HStack(spacing: gap) {
+                                        ForEach(Array(pair.enumerated()), id: \.element.id) { c, cell in
+                                            cellView(cell).riseIn(r * 2 + c)
+                                        }
+                                        if pair.count == 1 { Color.clear.frame(maxWidth: .infinity) }
+                                    }
+                                    .frame(height: cardH)
+                                }
+                                Spacer(minLength: 0)
                             }
-                            .frame(height: cardH)
                         }
-                        Spacer(minLength: 0)
                     }
+                    .id(gridKey)
+                    .transition(.opacity)
                 }
                 .padding(.horizontal, 16)
-                .animation(.easeInOut(duration: 0.3), value: store.matches.map(\.id))
+                .animation(.easeInOut(duration: 0.28), value: gridKey)
             }
         }
     }
@@ -308,6 +322,7 @@ struct ScoresView: View {
         panelFrom = frames[frameID] ?? CGRect(x: 16, y: 0, width: 160, height: cardH)
         panel = p
         expanded = false; showContent = false
+        AmbientPlayer.shared.setActive(false)
         DispatchQueue.main.async {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.88)) { expanded = true }
         }
@@ -319,13 +334,17 @@ struct ScoresView: View {
 
     private func close(animated: Bool = true) {
         guard panel != nil else { return }
-        if !animated { panel = nil; expanded = false; showContent = false; return }
+        if !animated { panel = nil; expanded = false; showContent = false; resumeAmbient(); return }
         Haptic.tap()
         withAnimation(.easeIn(duration: 0.12)) { showContent = false }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             withAnimation(.spring(response: 0.44, dampingFraction: 0.9)) { expanded = false }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !expanded { panel = nil } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { if !expanded { panel = nil; resumeAmbient() } }
+    }
+
+    private func resumeAmbient() {
+        if UserDefaults.standard.object(forKey: "bgVideo") as? Bool ?? true { AmbientPlayer.shared.setActive(true) }
     }
 
     private var panelView: some View {

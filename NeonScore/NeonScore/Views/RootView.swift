@@ -37,43 +37,58 @@ struct RootView: View {
     }
 }
 
-/// Floating tab bar: a slim glass capsule. The active tab opens up into a cyan pill with its name.
+/// Floating tab bar. Press and slide a finger across it: the glass pill follows you and the tab opens on release.
 struct FloatingTabBar: View {
     let tab: Int
     let items: [(String, String)]
     var onSelect: (Int) -> Void
+    @State private var hover: Int?
     @Namespace private var ns
+    private let pad: CGFloat = 6
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0..<items.count, id: \.self) { i in
-                let on = tab == i
-                Button {
-                    if tab != i { Sfx.play(.app); Haptic.tap(); onSelect(i) }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: items[i].1).font(.system(size: 18, weight: .semibold))
-                            .shadow(color: on ? Neon.cyan.opacity(0.8) : .clear, radius: 6)
-                        if on {
-                            Text(items[i].0.uppercased()).font(NF.title(14, .heavy)).tracking(0.9).lineLimit(1)
-                                .transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading)))
+        GeometryReader { geo in
+            let slot = (geo.size.width - pad * 2) / CGFloat(items.count)
+            let shown = hover ?? tab
+            ZStack(alignment: .leading) {
+                // sliding pill
+                Capsule().fill(Neon.cyan.opacity(0.17))
+                    .overlay(Capsule().strokeBorder(Neon.cyan.opacity(0.6), lineWidth: 1))
+                    .shadow(color: Neon.cyan.opacity(0.35), radius: 8)
+                    .frame(width: slot - 4, height: 48)
+                    .offset(x: pad + slot * CGFloat(shown) + 2)
+                HStack(spacing: 0) {
+                    ForEach(0..<items.count, id: \.self) { i in
+                        let on = shown == i
+                        VStack(spacing: 3) {
+                            Image(systemName: items[i].1).font(.system(size: 19, weight: .semibold))
+                                .shadow(color: on ? Neon.cyan.opacity(0.8) : .clear, radius: 6)
+                                .scaleEffect(on ? 1.12 : 1)
+                            Text(items[i].0.uppercased()).font(NF.label(8.5, .heavy)).tracking(0.9).lineLimit(1).minimumScaleFactor(0.7)
                         }
+                        .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.5))
+                        .frame(width: slot, height: 54)
                     }
-                    .foregroundStyle(on ? Neon.cyan : Color.white.opacity(0.5))
-                    .padding(.horizontal, on ? 14 : 11).frame(height: 44)
-                    .background {
-                        if on {
-                            Capsule().fill(Neon.cyan.opacity(0.16))
-                                .overlay(Capsule().strokeBorder(Neon.cyan.opacity(0.55), lineWidth: 1))
-                                .matchedGeometryEffect(id: "tabPill", in: ns)
-                        }
-                    }
-                    .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, pad)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { v in
+                        let i = index(v.location.x, slot: slot)
+                        if hover != i { hover = i; Haptic.tap() }
+                    }
+                    .onEnded { v in
+                        let i = index(v.location.x, slot: slot)
+                        hover = nil
+                        if i != tab { Sfx.play(.app); onSelect(i) }
+                    }
+            )
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: shown)
         }
-        .padding(6)
+        .frame(height: 60)
         .background {
             ZStack {
                 Capsule().fill(.ultraThinMaterial)
@@ -83,8 +98,12 @@ struct FloatingTabBar: View {
         }
         .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
         .shadow(color: .black.opacity(0.45), radius: 16, y: 8)
+        .padding(.horizontal, 16)
         .padding(.bottom, 6)
-        .animation(.spring(response: 0.42, dampingFraction: 0.82), value: tab)
+    }
+
+    private func index(_ x: CGFloat, slot: CGFloat) -> Int {
+        min(items.count - 1, max(0, Int((x - pad) / slot)))
     }
 }
 
