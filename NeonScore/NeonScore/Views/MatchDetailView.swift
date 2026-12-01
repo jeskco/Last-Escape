@@ -206,19 +206,30 @@ struct MatchDetailView: View {
 
     @ViewBuilder private func leaderCell(_ stat: LeaderStat?, leading: Bool) -> some View {
         if let stat {
-            HStack(spacing: 8) {
-                if leading { Headshot(url: stat.headshot, name: stat.name, size: 38) }
-                VStack(alignment: leading ? .leading : .trailing, spacing: 0) {
-                    Text(stat.value).font(NF.display(20, .black)).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(stat.name).font(NF.label(12, .semibold)).foregroundStyle(Neon.textDim).lineLimit(1).minimumScaleFactor(0.7)
+            if let pid = stat.athleteId {
+                NavigationLink(value: PlayerInfo(sport: match.sport, playerId: pid, name: stat.name, headshot: stat.headshot)) {
+                    leaderBody(stat, leading: leading)
                 }
-                .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
-                if !leading { Headshot(url: stat.headshot, name: stat.name, size: 38) }
+                .buttonStyle(PressStyle())
+            } else {
+                leaderBody(stat, leading: leading)
             }
-            .frame(maxWidth: .infinity)
         } else {
             Color.clear.frame(maxWidth: .infinity, minHeight: 38)
         }
+    }
+
+    private func leaderBody(_ stat: LeaderStat, leading: Bool) -> some View {
+        HStack(spacing: 8) {
+            if leading { Headshot(url: stat.headshot, name: stat.name, size: 38) }
+            VStack(alignment: leading ? .leading : .trailing, spacing: 0) {
+                Text(stat.value).font(NF.display(20, .black)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(stat.name).font(NF.label(12, .semibold)).foregroundStyle(Neon.textDim).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, alignment: leading ? .leading : .trailing)
+            if !leading { Headshot(url: stat.headshot, name: stat.name, size: 38) }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private func formCard(_ groups: [FormGroup]) -> some View {
@@ -269,20 +280,27 @@ struct MatchDetailView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(g.team).font(NF.label(13, .heavy)).foregroundStyle(Neon.cyan)
                     ForEach(g.items) { i in
-                        HStack(spacing: 8) {
-                            Text(i.name).font(NF.body(14, .semibold)).lineLimit(1)
-                            if !i.pos.isEmpty { Text(i.pos).font(NF.label(11, .bold)).foregroundStyle(Neon.textFaint) }
-                            Spacer()
-                            Text(i.status.uppercased()).font(NF.label(11, .heavy))
-                                .foregroundStyle(i.status.lowercased().contains("out") ? Neon.loss : Neon.gold)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color.white.opacity(0.07), in: Capsule())
-                        }
+                        injuryRow(i)
                     }
                 }
             }
         }
         .neonCard()
+    }
+
+    @ViewBuilder private func injuryRow(_ i: InjuryItem) -> some View {
+        let content = HStack(spacing: 8) {
+            Text(i.name).font(NF.body(14, .semibold)).lineLimit(1)
+            if !i.pos.isEmpty { Text(i.pos).font(NF.label(11, .bold)).foregroundStyle(Neon.textFaint) }
+            Spacer()
+            Text(i.status.uppercased()).font(NF.label(11, .heavy))
+                .foregroundStyle(i.status.lowercased().contains("out") ? Neon.loss : Neon.gold)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(Color.white.opacity(0.07), in: Capsule())
+        }
+        if let pid = i.athleteId, !pid.isEmpty {
+            NavigationLink(value: PlayerInfo(sport: match.sport, playerId: pid, name: i.name)) { content }.buttonStyle(.plain)
+        } else { content }
     }
 
     private func recapCard(_ title: String) -> some View {
@@ -345,7 +363,9 @@ struct MatchDetailView: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             VStack(alignment: .leading, spacing: 0) {
                                 row(["PLAYER"] + t.labels, header: true, zebra: false)
-                                ForEach(Array(t.rows.enumerated()), id: \.offset) { i, r in row(r, header: false, zebra: i % 2 == 1) }
+                                ForEach(Array(t.rows.enumerated()), id: \.offset) { i, r in
+                                    row(r, header: false, zebra: i % 2 == 1, link: playerLink(t, i, r))
+                                }
                             }
                         }
                     }
@@ -356,7 +376,19 @@ struct MatchDetailView: View {
         .padding(.horizontal, 16)
     }
 
-    private func row(_ cells: [String], header: Bool, zebra: Bool) -> some View {
+    private func playerLink(_ t: PlayerTable, _ index: Int, _ cells: [String]) -> PlayerInfo? {
+        guard index < t.ids.count, !t.ids[index].isEmpty, let name = cells.first else { return nil }
+        return PlayerInfo(sport: match.sport, playerId: t.ids[index], name: name)
+    }
+
+    @ViewBuilder private func row(_ cells: [String], header: Bool, zebra: Bool, link: PlayerInfo? = nil) -> some View {
+        let content = rowContent(cells, header: header, zebra: zebra)
+        if let link {
+            NavigationLink(value: link) { content }.buttonStyle(.plain)
+        } else { content }
+    }
+
+    private func rowContent(_ cells: [String], header: Bool, zebra: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(Array(cells.enumerated()), id: \.offset) { i, c in
                 Text(c).font(header ? NF.label(11, .heavy) : NF.label(14, i == 0 ? .semibold : .medium))
@@ -448,19 +480,22 @@ struct MatchHero: View {
 
     // Team column: logo + name, tapping opens the team page.
     private func teamColumn(_ s: Side) -> some View {
-        let info = TeamInfo(sport: match.sport, teamId: s.id, name: s.name, short: s.short, logo: s.logo)
-        return NavigationLink(value: info) {
-            VStack(spacing: 8) {
-                LogoView(side: s, sport: match.sport, size: 74)
-                    .shadow(color: Color.team(s.colorHex, fallback: Neon.cyan).opacity(0.55), radius: 14)
-                Text(s.name).font(NF.label(15, .heavy)).multilineTextAlignment(.center)
-                    .lineLimit(2).minimumScaleFactor(0.75).frame(width: 96)
-                if let r = s.record { Text(r).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint) }
+        let label = VStack(spacing: 8) {
+            LogoView(side: s, sport: match.sport, size: 74)
+                .shadow(color: Color.team(s.colorHex, fallback: Neon.cyan).opacity(0.55), radius: 14)
+            Text(s.name).font(NF.label(15, .heavy)).multilineTextAlignment(.center)
+                .lineLimit(2).minimumScaleFactor(0.75).frame(width: 96)
+            if let r = s.record { Text(r).font(NF.label(12, .semibold)).foregroundStyle(Neon.textFaint) }
+        }
+        .frame(width: 98)
+        return Group {
+            if match.sport.isTennis {
+                NavigationLink(value: PlayerInfo(sport: match.sport, playerId: s.id, name: s.name)) { label }
+            } else {
+                NavigationLink(value: TeamInfo(sport: match.sport, teamId: s.id, name: s.name, short: s.short, logo: s.logo)) { label }
             }
-            .frame(width: 98)
         }
         .buttonStyle(PressStyle())
-        .disabled(match.sport.isTennis)
     }
 
     // Score cluster: scores always sit side by side on one line and shrink to fit instead of wrapping.

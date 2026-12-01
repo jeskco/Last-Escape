@@ -10,6 +10,7 @@ struct LeaderStat: Hashable, Codable, Identifiable {
     var value: String
     var headshot: URL?
     var position: String?
+    var athleteId: String? = nil
 }
 
 struct Side: Hashable, Codable {
@@ -122,7 +123,8 @@ enum MatchParser {
             let label = cat["abbreviation"].string ?? cat["shortDisplayName"].string ?? cat["displayName"].string ?? ""
             let shot = who["headshot"]
             return LeaderStat(label: label.uppercased(), name: nm, value: value,
-                              headshot: shot.url ?? shot["href"].url, position: who["position"]["abbreviation"].string)
+                              headshot: shot.url ?? shot["href"].url, position: who["position"]["abbreviation"].string,
+                              athleteId: who["id"].string)
         }
         return Side(id: tennis ? (athlete["id"].string ?? name) : (team["id"].string ?? name),
                     name: name, short: short, logo: logo, score: score,
@@ -266,6 +268,7 @@ struct PlayerTable: Identifiable, Hashable {
     var title: String
     var labels: [String]
     var rows: [[String]]   // first element = player name
+    var ids: [String] = [] // athlete id per row (empty string when unknown)
 }
 
 struct PlayItem: Identifiable, Hashable {
@@ -284,6 +287,7 @@ struct LeaderRow: Identifiable, Hashable {
 
 struct InjuryItem: Identifiable, Hashable {
     var id = UUID()
+    var athleteId: String? = nil
     var name: String
     var pos: String
     var status: String
@@ -348,4 +352,73 @@ struct MatchDetail {
     var series: String?
     var recapTitle: String?
     var recapText: String?
+}
+
+// MARK: - Players
+
+struct PlayerInfo: Identifiable, Hashable, Codable {
+    var sport: Sport
+    var playerId: String
+    var name: String
+    var headshot: URL?
+    var subtitle: String?
+    var id: String { "\(sport.rawValue):\(playerId)" }
+
+    init(sport: Sport, playerId: String, name: String, headshot: URL? = nil, subtitle: String? = nil) {
+        self.sport = sport
+        self.playerId = playerId
+        self.name = name
+        self.headshot = headshot ?? PlayerInfo.headshotURL(sport, playerId)
+        self.subtitle = subtitle
+    }
+
+    static func headshotURL(_ sport: Sport, _ id: String) -> URL? {
+        let league = sport.isTennis ? "tennis" : sport.rawValue
+        return URL(string: "https://a.espncdn.com/i/headshots/\(league)/players/full/\(id).png")
+    }
+}
+
+struct StatTile: Identifiable, Hashable {
+    var id = UUID()
+    var label: String
+    var value: String
+}
+
+struct StatRow: Identifiable, Hashable {
+    var id = UUID()
+    var label: String
+    var values: [String]
+    var highlight = false
+}
+
+struct StatTable: Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var labels: [String]
+    var rows: [StatRow]
+}
+
+struct GameLogRow: Identifiable, Hashable {
+    var id = UUID()
+    var title: String
+    var subtitle: String
+    var result: String
+    var stats: [String]
+}
+
+struct PlayerProfile {
+    var name = ""
+    var position = ""
+    var jersey = ""
+    var teamName = ""
+    var teamId: String?
+    var teamLogo: URL?
+    var colorHex: String?
+    var headshot: URL?
+    var summaryTitle = ""
+    var summary: [StatTile] = []
+    var bio: [StatTile] = []
+    var tables: [StatTable] = []
+    var gameLogLabels: [String] = []
+    var gameLog: [GameLogRow] = []
 }

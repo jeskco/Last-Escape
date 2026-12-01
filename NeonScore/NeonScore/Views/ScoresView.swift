@@ -73,6 +73,7 @@ struct ScoresView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .sheet(isPresented: $showSettings) { SettingsView() }
         }
     }

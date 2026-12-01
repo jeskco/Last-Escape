@@ -43,6 +43,19 @@ enum Sport: String, CaseIterable, Identifiable, Codable {
         case .wta: return "tennis/wta"
         }
     }
+    /// Maps ESPN league slugs / ids from search results to a Sport.
+    static func fromLeague(_ s: String) -> Sport? {
+        switch s.lowercased() {
+        case "nba", "46": return .nba
+        case "nfl", "28": return .nfl
+        case "mlb", "10": return .mlb
+        case "nhl", "90": return .nhl
+        case "atp", "850": return .atp
+        case "wta", "900": return .wta
+        default: return nil
+        }
+    }
+
     var accent: Color {
         switch self {
         case .nba: return Neon.cyan

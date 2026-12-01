@@ -131,6 +131,7 @@ struct TeamView: View {
                     VStack(spacing: 8) {
                         SectionTitle(text: g.title, trailing: "\(g.players.count)")
                         ForEach(g.players) { p in
+                            NavigationLink(value: PlayerInfo(sport: team.sport, playerId: p.id, name: p.name, headshot: p.headshot)) {
                             HStack(spacing: 12) {
                                 Headshot(url: p.headshot, name: p.name, size: 46)
                                 VStack(alignment: .leading, spacing: 1) {
@@ -144,6 +145,8 @@ struct TeamView: View {
                                 }
                             }
                             .neonCard(padding: 10)
+                            }
+                            .buttonStyle(PressStyle())
                         }
                     }
                     .padding(.horizontal, 16)

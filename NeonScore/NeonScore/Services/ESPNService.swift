@@ -62,14 +62,17 @@ struct ESPNService {
             let teamName = teamBlock["team"]["displayName"].string ?? ""
             for stat in teamBlock["statistics"].array {
                 let labels = stat["labels"].array.compactMap { $0.string }
-                let rows: [[String]] = stat["athletes"].array.compactMap { a in
-                    guard let name = a["athlete"]["displayName"].string else { return nil }
-                    return [name] + a["stats"].array.map { $0.string ?? "" }
+                var rows: [[String]] = []
+                var ids: [String] = []
+                for a in stat["athletes"].array {
+                    guard let name = a["athlete"]["displayName"].string else { continue }
+                    rows.append([name] + a["stats"].array.map { $0.string ?? "" })
+                    ids.append(a["athlete"]["id"].string ?? "")
                 }
                 guard !labels.isEmpty, !rows.isEmpty else { continue }
                 let kind = stat["name"].string ?? stat["type"].string ?? ""
                 d.players.append(PlayerTable(title: kind.isEmpty ? teamName : "\(teamName) · \(kind.capitalized)",
-                                             labels: labels, rows: rows))
+                                             labels: labels, rows: rows, ids: ids))
             }
         }
 
@@ -115,14 +118,16 @@ struct ESPNService {
                 let shot = who["headshot"]
                 byTeam[tid, default: [:]][key] = LeaderStat(label: labels[key] ?? key, name: nm, value: value,
                                                             headshot: shot.url ?? shot["href"].url,
-                                                            position: who["position"]["abbreviation"].string)
+                                                            position: who["position"]["abbreviation"].string,
+                                                            athleteId: who["id"].string)
             }
         }
         d.leaders = order.map { LeaderRow(id: $0, label: labels[$0] ?? $0, away: byTeam[match.away.id]?[$0], home: byTeam[match.home.id]?[$0]) }
 
         d.injuries = json["injuries"].array.compactMap { g in
             let items: [InjuryItem] = Array(g["injuries"].array.prefix(8)).map { i in
-                InjuryItem(name: i["athlete"]["displayName"].string ?? "—",
+                InjuryItem(athleteId: i["athlete"]["id"].string,
+                           name: i["athlete"]["displayName"].string ?? "—",
                            pos: i["athlete"]["position"]["abbreviation"].string ?? "",
                            status: i["status"].string ?? i["type"]["description"].string ?? "",
                            note: i["details"]["type"].string ?? i["shortComment"].string ?? "")
@@ -350,5 +355,127 @@ struct ESPNService {
                             short: team["abbreviation"].string ?? "",
                             logo: team["logos"][0]["href"].url)
         }
+    }
+
+    // MARK: Players
+
+    private static let playerRoot = "https://site.web.api.espn.com/apis/common/v3"
+
+    /// Looks players up across NBA, NFL, MLB, NHL and tennis.
+    func searchPlayers(_ query: String) async throws -> [PlayerInfo] {
+        guard let q = query.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed), !q.isEmpty else { return [] }
+        let json = try await fetch("\(Self.playerRoot)/search?query=\(q)&limit=30&type=player&mode=prefix")
+        var items = json["items"].array
+        if items.isEmpty {
+            for group in json["results"].array where (group["type"].string ?? "") == "player" { items += group["contents"].array }
+        }
+        var seen = Set<String>()
+        var out: [PlayerInfo] = []
+        for i in items {
+            if let t = i["type"].string, t != "player" { continue }
+            let uid = i["uid"].string ?? ""
+            let parts = uid.split(separator: "~").map(String.init)
+            let uidLeague = parts.first { $0.hasPrefix("l:") }.map { String($0.dropFirst(2)) } ?? ""
+            let uidAthlete = parts.first { $0.hasPrefix("a:") }.map { String($0.dropFirst(2)) }
+            guard let id = i["id"].string ?? uidAthlete,
+                  let name = i["displayName"].string ?? i["name"].string else { continue }
+            let league = i["league"].string ?? i["league"]["slug"].string ?? i["defaultLeagueSlug"].string ?? uidLeague
+            guard let sport = Sport.fromLeague(league) ?? Sport.fromLeague(uidLeague), seen.insert("\(sport.rawValue):\(id)").inserted else { continue }
+            let sub = i["subtitle"].string ?? i["description"].string
+            out.append(PlayerInfo(sport: sport, playerId: id, name: name, headshot: nil, subtitle: sub))
+        }
+        return out
+    }
+
+    func playerProfile(_ info: PlayerInfo) async throws -> PlayerProfile {
+        let root = "\(Self.playerRoot)/sports/\(info.sport.path)/athletes/\(info.playerId)"
+        async let bioReq = try? fetch(root)
+        async let overviewReq = try? fetch(root + "/overview")
+        async let statsReq = try? fetch(root + "/stats")
+        let (bioJSON, overview, stats) = await (bioReq, overviewReq, statsReq)
+        if bioJSON == nil && overview == nil { throw ESPNError.badResponse }
+
+        var p = PlayerProfile()
+        var a = bioJSON?["athlete"] ?? JSON(nil)
+        if !a.exists { a = bioJSON ?? JSON(nil) }
+        p.name = a["displayName"].string ?? a["fullName"].string ?? info.name
+        p.position = a["position"]["displayName"].string ?? a["position"]["abbreviation"].string ?? ""
+        p.jersey = a["jersey"].string ?? ""
+        p.teamName = a["team"]["displayName"].string ?? ""
+        p.teamId = a["team"]["id"].string
+        p.teamLogo = a["team"]["logos"][0]["href"].url ?? a["team"]["logo"].url
+        p.colorHex = a["team"]["color"].string
+        let shot = a["headshot"]
+        p.headshot = shot.url ?? shot["href"].url ?? info.headshot
+
+        func addBio(_ label: String, _ value: String?) {
+            if let v = value, !v.trimmingCharacters(in: .whitespaces).isEmpty { p.bio.append(StatTile(label: label, value: v)) }
+        }
+        addBio("HEIGHT", a["displayHeight"].string)
+        addBio("WEIGHT", a["displayWeight"].string)
+        addBio("AGE", a["age"].string)
+        addBio("BORN", a["displayDOB"].string)
+        let place = [a["birthPlace"]["city"].string, a["birthPlace"]["state"].string ?? a["birthPlace"]["country"].string].compactMap { $0 }.joined(separator: ", ")
+        addBio("BIRTHPLACE", place)
+        addBio("COLLEGE", a["college"]["name"].string)
+        addBio("EXPERIENCE", a["experience"]["displayValue"].string ?? a["experience"]["years"].string.map { "\($0) yrs" })
+        addBio("DRAFT", a["draft"]["displayText"].string)
+        addBio("STATUS", a["status"]["name"].string)
+
+        // Season summary tiles.
+        p.summaryTitle = a["statsSummary"]["displayName"].string ?? ""
+        for s in a["statsSummary"]["statistics"].array.prefix(8) {
+            if let v = s["displayValue"].string {
+                p.summary.append(StatTile(label: (s["abbreviation"].string ?? s["displayName"].string ?? "").uppercased(), value: v))
+            }
+        }
+
+        // Season splits from the overview.
+        if let ov = overview {
+            let st = ov["statistics"]
+            let labels = st["labels"].array.compactMap { $0.string }
+            let splits = st["splits"].array
+            if !labels.isEmpty, !splits.isEmpty {
+                if p.summary.isEmpty, let first = splits.first {
+                    p.summaryTitle = first["displayName"].string ?? "Season"
+                    for (l, v) in zip(labels, first["stats"].array.compactMap { $0.string }).prefix(8) {
+                        p.summary.append(StatTile(label: l.uppercased(), value: v))
+                    }
+                }
+                let rows = splits.map { s in StatRow(label: s["displayName"].string ?? "—", values: s["stats"].array.map { $0.string ?? "–" }) }
+                p.tables.append(StatTable(title: st["displayName"].string ?? "This season", labels: labels, rows: rows))
+            }
+
+            // Game log.
+            let gl = ov["gameLog"]
+            let block = gl["statistics"][0]
+            let glLabels = block["labels"].array.compactMap { $0.string }
+            p.gameLogLabels = glLabels.isEmpty ? gl["labels"].array.compactMap { $0.string } : glLabels
+            for e in block["events"].array.prefix(12) {
+                let eid = e["eventId"].string ?? ""
+                let meta = gl["events"][eid]
+                let when = MatchParser.parseDate(meta["gameDate"].string).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? ""
+                let opp = [meta["atVs"].string, meta["opponent"]["abbreviation"].string].compactMap { $0 }.joined(separator: " ")
+                let result = [meta["gameResult"].string, meta["score"].string].compactMap { $0 }.joined(separator: " ")
+                p.gameLog.append(GameLogRow(title: opp.isEmpty ? "Game" : opp, subtitle: when, result: result,
+                                            stats: e["stats"].array.map { $0.string ?? "–" }))
+            }
+        }
+
+        // Season-by-season tables.
+        if let st = stats {
+            for c in st["categories"].array.prefix(3) {
+                let labels = c["labels"].array.compactMap { $0.string }
+                guard !labels.isEmpty else { continue }
+                var rows: [StatRow] = c["statistics"].array.suffix(12).map { r in
+                    let season = r["season"]["displayName"].string ?? r["season"]["year"].string ?? "—"
+                    return StatRow(label: season, values: r["stats"].array.map { $0.string ?? "–" })
+                }
+                let totals = c["totals"].array.compactMap { $0.string }
+                if !totals.isEmpty { rows.append(StatRow(label: "Career", values: totals, highlight: true)) }
+                p.tables.append(StatTable(title: c["displayName"].string ?? c["name"].string ?? "Stats", labels: labels, rows: rows))
+            }
+        }
+        return p
     }
 }

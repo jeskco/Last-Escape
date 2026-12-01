@@ -69,6 +69,7 @@ struct FavoritesView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .task { await store.loadTeamDirectory() }
             .task(id: store.favoriteTeams.count + store.favoriteMatches.count) { await reload() }
         }
@@ -154,6 +155,7 @@ struct StandingsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .task { await load() }
         }
     }
@@ -206,7 +208,8 @@ struct StandingsView: View {
             NavigationLink(value: TeamInfo(sport: sport, teamId: r.id, name: r.name, short: r.short, logo: r.logo)) { content }
                 .buttonStyle(.plain)
         } else {
-            content
+            NavigationLink(value: PlayerInfo(sport: sport, playerId: r.id, name: r.name)) { content }
+                .buttonStyle(.plain)
         }
     }
 
@@ -312,12 +315,18 @@ struct NewsView: View {
     }
 }
 
-// MARK: Search / follow teams
+// MARK: Search (teams + players)
 struct SearchView: View {
     @EnvironmentObject var store: AppStore
     @State private var query = ""
+    @State private var mode = 0                      // 0 = teams, 1 = players
     @State private var sportFilter: Sport? = nil
+    @State private var playerResults: [PlayerInfo] = []
+    @State private var searching = false
+    @State private var searchFailed = false
+    @AppStorage("recentPlayers") private var recentData = ""
     @FocusState private var focused: Bool
+    @Namespace private var ns
 
     private var filtered: [TeamInfo] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -327,22 +336,32 @@ struct SearchView: View {
             .sorted { $0.name < $1.name }
     }
 
+    private var recents: [PlayerInfo] {
+        guard let data = recentData.data(using: .utf8), let list = try? JSONDecoder().decode([PlayerInfo].self, from: data) else { return [] }
+        return list
+    }
+
+    private var shownPlayers: [PlayerInfo] {
+        playerResults.filter { sportFilter == nil || $0.sport == sportFilter }
+    }
+
+    private func remember(_ p: PlayerInfo) {
+        var list = recents.filter { $0.id != p.id }
+        list.insert(p, at: 0)
+        if let data = try? JSONEncoder().encode(Array(list.prefix(12))), let text = String(data: data, encoding: .utf8) { recentData = text }
+    }
+
     var body: some View {
         NavigationStack {
             ZStack {
                 NeonBackground(sport: sportFilter)
                 ScrollView {
                     VStack(spacing: 16) {
-                        ScreenHeader(title: "Search", subtitle: "\(store.teamDirectory.count) teams")
+                        ScreenHeader(title: "Search", subtitle: mode == 0 ? "\(store.teamDirectory.count) teams" : "Players across NBA · NFL · MLB · NHL · Tennis")
+                        modeSwitch
                         searchField
                         sportChips
-                        if store.teamDirectory.isEmpty { ProgressView().tint(Neon.cyan).padding(.top, 50) }
-                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
-                            ForEach(filtered) { t in
-                                NavigationLink(value: t) { tile(t) }.buttonStyle(PressStyle())
-                            }
-                        }
-                        .padding(.horizontal, 16)
+                        if mode == 0 { teamsGrid } else { playersList }
                     }
                     .padding(.vertical, 10).padding(.bottom, 24)
                 }
@@ -351,14 +370,54 @@ struct SearchView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Match.self) { MatchDetailView(match: $0) }
             .navigationDestination(for: TeamInfo.self) { TeamView(team: $0) }
+            .navigationDestination(for: PlayerInfo.self) { PlayerView(player: $0) }
             .task { await store.loadTeamDirectory() }
+            .task(id: query) { await runPlayerSearch() }
         }
+    }
+
+    private func runPlayerSearch() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { playerResults = []; searching = false; searchFailed = false; return }
+        try? await Task.sleep(nanoseconds: 350_000_000)        // debounce typing
+        if Task.isCancelled { return }
+        searching = true; searchFailed = false
+        do {
+            let found = try await ESPNService.shared.searchPlayers(q)
+            if !Task.isCancelled { playerResults = found }
+        } catch {
+            if !Task.isCancelled { playerResults = []; searchFailed = true }
+        }
+        if !Task.isCancelled { searching = false }
+    }
+
+    private var modeSwitch: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(["TEAMS", "PLAYERS"].enumerated()), id: \.offset) { i, title in
+                Button { Haptic.tap(); withAnimation(.snappy) { mode = i } } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: i == 0 ? "shield.lefthalf.filled" : "person.fill").font(.system(size: 12, weight: .bold))
+                        Text(title).font(NF.label(13, .heavy)).tracking(0.8)
+                    }
+                    .foregroundStyle(mode == i ? Color.black : Color.white.opacity(0.8))
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background {
+                        if mode == i { Capsule().fill(Neon.cyan).matchedGeometryEffect(id: "smode", in: ns) }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.07), in: Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.10)))
+        .padding(.horizontal, 16)
     }
 
     private var searchField: some View {
         HStack(spacing: 10) {
             Image(systemName: "magnifyingglass").foregroundStyle(Neon.cyan)
-            TextField("Search teams across NBA, NFL, MLB, NHL", text: $query)
+            TextField(mode == 0 ? "Search teams across NBA, NFL, MLB, NHL" : "Search any player — try \"Curry\" or \"Mahomes\"", text: $query)
                 .font(NF.body(16, .medium)).focused($focused)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
             if !query.isEmpty {
@@ -375,7 +434,7 @@ struct SearchView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip("ALL", nil)
-                ForEach(Sport.allCases.filter { $0.hasTeams }) { s in chip(s.title, s) }
+                ForEach(Sport.allCases.filter { mode == 1 || $0.hasTeams }) { s in chip(s.title, s) }
             }
             .padding(.horizontal, 16)
         }
@@ -390,6 +449,18 @@ struct SearchView: View {
                 .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: Teams
+
+    @ViewBuilder private var teamsGrid: some View {
+        if store.teamDirectory.isEmpty { ProgressView().tint(Neon.cyan).padding(.top, 50) }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+            ForEach(filtered) { t in
+                NavigationLink(value: t) { tile(t) }.buttonStyle(PressStyle())
+            }
+        }
+        .padding(.horizontal, 16)
     }
 
     private func tile(_ t: TeamInfo) -> some View {
@@ -412,5 +483,58 @@ struct SearchView: View {
             }
             .buttonStyle(.borderless)
         }
+    }
+
+    // MARK: Players
+
+    @ViewBuilder private var playersList: some View {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        VStack(spacing: 10) {
+            if q.count < 2 {
+                if recents.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "person.crop.circle.badge.magnifyingglass").font(.system(size: 46)).foregroundStyle(Neon.gradientDiag)
+                        Text("Type a player's name to see bio, season stats and game log.")
+                            .font(NF.body(15)).multilineTextAlignment(.center).foregroundStyle(Neon.textDim)
+                    }
+                    .padding(.top, 40).padding(.horizontal, 30)
+                } else {
+                    SectionTitle(text: "Recent", trailing: "Clear")
+                        .onTapGesture { recentData = "" }
+                    ForEach(recents) { p in playerRow(p) }
+                }
+            } else if searching && shownPlayers.isEmpty {
+                ProgressView().tint(Neon.cyan).padding(.top, 40)
+            } else if shownPlayers.isEmpty {
+                Text(searchFailed ? "Couldn't reach the player database. Check your connection." : "No players found for “\(q)”.")
+                    .font(NF.body(15)).foregroundStyle(Neon.textDim).padding(.top, 40)
+            } else {
+                SectionTitle(text: "Players", trailing: "\(shownPlayers.count) results")
+                ForEach(shownPlayers) { p in playerRow(p) }
+            }
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private func playerRow(_ p: PlayerInfo) -> some View {
+        NavigationLink(value: p) {
+            HStack(spacing: 12) {
+                Headshot(url: p.headshot, name: p.name, size: 50)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(p.name).font(NF.body(16, .bold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(p.sport.title).font(NF.label(11, .heavy)).tracking(0.8).foregroundStyle(p.sport.accent)
+                        if let sub = p.subtitle, !sub.isEmpty {
+                            Text(sub).font(NF.label(12, .medium)).foregroundStyle(Neon.textDim).lineLimit(1)
+                        }
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(Neon.textFaint)
+            }
+            .neonCard(padding: 10)
+        }
+        .buttonStyle(PressStyle())
+        .simultaneousGesture(TapGesture().onEnded { remember(p) })
     }
 }
