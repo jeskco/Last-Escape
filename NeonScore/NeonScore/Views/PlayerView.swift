@@ -36,6 +36,7 @@ struct PlayerView: View {
                 .padding(.vertical, 10)
                 .padding(.bottom, 30)
             }
+            .contentMargins(.bottom, 100, for: .scrollContent)
         }
         .navigationTitle(player.name)
         .navigationBarTitleDisplayMode(.inline)

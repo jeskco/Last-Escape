@@ -78,6 +78,7 @@ struct FavoritesView: View {
                     }
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
+                .contentMargins(.bottom, 100, for: .scrollContent)
                 .refreshable { await reload() }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -176,6 +177,7 @@ struct StandingsView: View {
                     }
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
+                .contentMargins(.bottom, 100, for: .scrollContent)
                 .refreshable { await load() }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -337,6 +339,7 @@ struct NewsView: View {
                     .frame(maxWidth: .infinity)
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
+                .contentMargins(.bottom, 100, for: .scrollContent)
                 .refreshable { await load() }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -466,6 +469,7 @@ struct SearchView: View {
                     .animation(.smooth(duration: 0.28), value: mode)
                     .containerRelativeFrame(.horizontal).padding(.vertical, 10).padding(.bottom, 30)
                 }
+                .contentMargins(.bottom, 100, for: .scrollContent)
                 .scrollDismissesKeyboard(.immediately)
             }
             .toolbar(.hidden, for: .navigationBar)

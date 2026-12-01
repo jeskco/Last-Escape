@@ -35,6 +35,7 @@ struct ParlayView: View {
                     .containerRelativeFrame(.horizontal)
                     .padding(.vertical, 10).padding(.bottom, 30)
                 }
+                .contentMargins(.bottom, 100, for: .scrollContent)
                 .refreshable { await store.refresh() }
             }
             .toolbar(.hidden, for: .navigationBar)
@@ -187,7 +188,7 @@ struct ParlayView: View {
             VStack(spacing: 0) {
                 ForEach(Array(legs.enumerated()), id: \.element.id) { idx, l in
                     legLine(l)
-                    if idx < legs.count - 1 { Divider().overlay(Color.white.opacity(0.08)) }
+                    if idx < legs.count - 1 { Rectangle().fill(Neon.cyan.opacity(0.14)).frame(height: 1) }
                 }
             }
         }
@@ -198,7 +199,9 @@ struct ParlayView: View {
     private func legLine(_ l: ParlayLeg) -> some View {
         let p = store.legProb(l)
         let delta = Int(((l.probNow - l.entryProb) * 100).rounded())
+        let prop = l.pickLabel.contains(":") ? l.pickLabel.split(separator: ":").first.map { String($0).trimmingCharacters(in: .whitespaces) } : nil
         return HStack(spacing: 10) {
+            if let prop, let sp = l.sportEnum, sp.hasTeams || sp.isTennis { PlayerAvatar(name: prop, sport: sp, size: 40) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(l.pickLabel).font(NF.body(15, .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 if l.marketTitle != l.eventTitle {

@@ -80,6 +80,7 @@ struct ArticleView: View {
             .containerRelativeFrame(.horizontal)
             .padding(.top, 4).padding(.bottom, 30)
         }
+        .contentMargins(.bottom, 100, for: .scrollContent)
     }
 
     /// Shown for video-only stories: our own page, never the ESPN site.

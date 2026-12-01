@@ -276,17 +276,24 @@ struct MarketBrowserView: View {
 
     private func bigCard(_ g: GameInfo) -> some View {
         VStack(spacing: 14) {
-            matchup(g)
-            winBar(g)
-            infoRow(g)
+            VStack(spacing: 14) {
+                matchup(g)
+                winBar(g)
+                infoRow(g)
+            }
+            .neonCard(highlight: true, padding: 14)
             catChips
-            Group { catContent(g) }
-                .id("\(g.id)-\(catIndex)")
-                .transition(.opacity.combined(with: .offset(y: 8)))
+            Group {
+                switch kind(catIndex) {
+                case .props: propsTab(g, catIndex)
+                default: catContent(g).neonCard(padding: 14)
+                }
+            }
+            .id("\(g.id)-\(catIndex)")
+            .transition(.opacity.combined(with: .offset(y: 8)))
         }
         .animation(.smooth(duration: 0.28), value: catIndex)
         .frame(maxWidth: .infinity)
-        .neonCard(padding: 14)
     }
 
     private func teamColumn(_ t: TeamInfo?, name: String, code: String, market: KalshiMarket?, tint: Color) -> some View {
@@ -577,7 +584,9 @@ struct MarketBrowserView: View {
     }
 }
 
-// MARK: - Player card: photo, projection, last 5, realistic then alt picks
+// MARK: - Player card: photo, projection, last-5 bar chart, realistic then alt picks
+
+private struct Game5: Identifiable { let id: Int; let date: String; let opp: String; let value: Double }
 
 private struct PropPlayerCard: View {
     let name: String
@@ -595,7 +604,6 @@ private struct PropPlayerCard: View {
     private var main: KalshiMarket? { markets.min { abs($0.yesProb - 0.5) < abs($1.yesProb - 0.5) } }
     private var line: Double? { focus ?? main.flatMap { firstNumber(afterColon($0)) } }
 
-    /// Column in the ESPN game log for this stat.
     private var statLabel: String? {
         switch category {
         case "Points": return "PTS"
@@ -607,93 +615,84 @@ private struct PropPlayerCard: View {
         }
     }
 
-    /// Last five games, oldest to newest: (date, stat value).
-    private var last5: [(String, Double)] {
+    private var last5: [Game5] {
         guard let e = entry, let label = statLabel, let idx = e.labels.firstIndex(of: label) else { return [] }
         let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "MMM d yyyy"
         let now = Date(); let year = Calendar.current.component(.year, from: now)
-        let dated: [(Date, String, Double)] = e.rows.compactMap { r in
+        let dated: [(Date, GameLogRow, Double)] = e.rows.compactMap { r in
             guard idx < r.stats.count, let v = firstNumber(r.stats[idx]) else { return nil }
             var d = f.date(from: "\(r.subtitle) \(year)") ?? .distantPast
             if d > now.addingTimeInterval(7 * 86400) { d = f.date(from: "\(r.subtitle) \(year - 1)") ?? d }
-            return (d, r.subtitle, v)
+            return (d, r, v)
         }
-        return dated.sorted { $0.0 > $1.0 }.prefix(5).reversed().map { ($0.1, $0.2) }
+        let recent = Array(dated.sorted { $0.0 > $1.0 }.prefix(5).reversed())
+        return recent.enumerated().map { Game5(id: $0.offset, date: $0.element.1.subtitle, opp: $0.element.1.title, value: $0.element.2) }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
-                PlayerAvatar(name: name, sport: sport, size: 54)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(name).font(NF.body(16, .bold)).lineLimit(1)
-                    Text(category.uppercased()).font(NF.label(11, .heavy)).tracking(1.2).foregroundStyle(Neon.textDim)
+                PlayerAvatar(name: name, sport: sport, size: 58)
+                    .overlay(Circle().strokeBorder(Neon.gradient, lineWidth: 1.5))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(NF.title(22, .heavy)).tracking(0.3).lineLimit(1).minimumScaleFactor(0.75)
+                    Text(category.uppercased()).font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim)
                 }
                 Spacer(minLength: 4)
                 if let p = projection(markets) {
-                    VStack(alignment: .trailing, spacing: -3) {
-                        Text("PROJ").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
-                        Text(String(format: "%.1f", p)).font(NF.title(30, .black)).foregroundStyle(Neon.cyan)
+                    VStack(alignment: .trailing, spacing: -4) {
+                        Text("PROJ").font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint)
+                        Text(String(format: "%.1f", p)).font(NF.title(36, .black)).foregroundStyle(Neon.gradient)
                     }
                 }
             }
             if statLabel != nil { lastFive }
-            pickRow("REALISTIC", real, tint: Neon.win, width: 72)
-            if !alt.isEmpty { pickRow("ALT", alt, tint: Color.white.opacity(0.62), width: 66) }
+            pickRow("LIKELY", real, tint: Neon.win, width: 70)
+            if !alt.isEmpty { pickRow("ALTS", alt, tint: Color.white.opacity(0.7), width: 64) }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
+        .neonCard(padding: 14)
         .task(id: name) {
             entry = await PlayerCache.shared.entry(name: name, sport: sport)
-            loaded = true
+            withAnimation(.smooth(duration: 0.3)) { loaded = true }
         }
     }
 
     @ViewBuilder private var lastFive: some View {
         let games = last5
         if !loaded {
-            HStack(spacing: 6) {
-                ForEach(0..<5, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.07)).frame(width: 44, height: 34).shimmer()
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-            }
+            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)).frame(height: 150).shimmer()
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else if games.isEmpty {
-            // Game log not available: still show the market's view so the card is never empty.
             HStack(spacing: 8) {
                 if let m = main {
                     Text("KALSHI LINE").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
-                    Text(chipLabel(m)).font(NF.title(20, .heavy))
+                    Text(chipLabel(m)).font(NF.title(22, .heavy))
                     Text("\(pct(m.yesProb))% to hit").font(NF.label(12, .heavy)).foregroundStyle(isRealistic(m) ? Neon.win : Neon.textDim)
                 }
                 Spacer()
                 Text("no recent games found").font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(12)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
-            let hits = line.map { l in games.filter { $0.1 >= l }.count } ?? 0
-            HStack(alignment: .center, spacing: 6) {
-                ForEach(Array(games.enumerated()), id: \.offset) { _, g in
-                    let ok = line.map { g.1 >= $0 } ?? false
-                    VStack(spacing: 2) {
-                        Text(fmt(g.1)).font(NF.title(18, .heavy))
-                            .frame(width: 44, height: 34)
-                            .foregroundStyle(ok ? Neon.win : Neon.loss)
-                            .background((ok ? Neon.win : Neon.loss).opacity(0.18), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        Text(g.0).font(NF.label(9, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+            let hits = line.map { l in games.filter { $0.value >= l }.count } ?? 0
+            VStack(spacing: 8) {
+                HStack {
+                    Text("LAST 5 GAMES").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.cyan)
+                    Spacer()
+                    if let l = line {
+                        Text("\(hits)/\(games.count) cleared \(fmt(l))+").font(NF.title(15, .heavy)).tracking(0.5)
+                            .foregroundStyle(hits >= 3 ? Neon.win : Neon.loss)
+                            .padding(.horizontal, 9).padding(.vertical, 3)
+                            .background((hits >= 3 ? Neon.win : Neon.loss).opacity(0.15), in: Capsule())
                     }
                 }
-                Spacer(minLength: 2)
-                if let l = line {
-                    VStack(alignment: .trailing, spacing: -2) {
-                        Text("\(hits)/\(games.count)").font(NF.title(24, .black)).foregroundStyle(hits >= 3 ? Neon.win : Neon.loss)
-                        Text("CLEARED \(fmt(l))+").font(NF.label(9, .heavy)).tracking(0.8).foregroundStyle(Neon.textFaint)
-                    }
-                }
+                BarChart5(games: games, line: line)
             }
+            .padding(12)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.white.opacity(0.07)))
         }
     }
 
@@ -704,13 +703,13 @@ private struct PropPlayerCard: View {
 
     @ViewBuilder private func pickRow(_ title: String, _ list: [KalshiMarket], tint: Color, width: CGFloat) -> some View {
         if !list.isEmpty {
-            HStack(spacing: 8) {
-                Text(title).font(NF.label(9.5, .heavy)).tracking(1).foregroundStyle(Neon.textFaint).frame(width: 52, alignment: .leading)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(NF.label(10, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(list) { m in
                             PickPill(top: chipLabel(m), cents: Int((m.cost(yes: true) * 100).rounded()), on: parlay.has(m.ticker, yes: true), tint: tint, width: width) {
-                                focus = firstNumber(afterColon(m))
+                                withAnimation(.smooth(duration: 0.3)) { focus = firstNumber(afterColon(m)) }
                                 onPick(m)
                             }
                         }
@@ -719,4 +718,62 @@ private struct PropPlayerCard: View {
             }
         }
     }
+}
+
+/// Five themed bars (oldest to newest) with a dashed line at the prop line. Opponent and date sit under each bar.
+private struct BarChart5: View {
+    let games: [Game5]
+    let line: Double?
+    @State private var grown = false
+    private let chartH: CGFloat = 104
+
+    var body: some View {
+        let top = max(games.map(\.value).max() ?? 1, line ?? 0) * 1.18
+        VStack(spacing: 6) {
+            ZStack(alignment: .bottom) {
+                HStack(alignment: .bottom, spacing: 9) {
+                    ForEach(games) { g in
+                        let ok = line.map { g.value >= $0 } ?? true
+                        let h = max(8, chartH * CGFloat(g.value / max(top, 1)))
+                        VStack(spacing: 3) {
+                            Text(fmt(g.value)).font(NF.title(16, .heavy)).foregroundStyle(ok ? Neon.cyan : Neon.magenta)
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(ok ? AnyShapeStyle(LinearGradient(colors: [Neon.cyan, Neon.violet.opacity(0.75)], startPoint: .top, endPoint: .bottom))
+                                         : AnyShapeStyle(LinearGradient(colors: [Neon.magenta.opacity(0.85), Neon.magenta.opacity(0.28)], startPoint: .top, endPoint: .bottom)))
+                                .frame(height: grown ? h : 4)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(height: chartH + 20, alignment: .bottom)
+                if let l = line {
+                    let y = chartH * CGFloat(l / max(top, 1))
+                    ZStack(alignment: .trailing) {
+                        Rectangle().fill(Color.clear).frame(height: 1)
+                            .overlay(DashLine().stroke(Color.white.opacity(0.75), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
+                        Text(fmt(l)).font(NF.label(10, .heavy)).foregroundStyle(Neon.black)
+                            .padding(.horizontal, 5).padding(.vertical, 1).background(Color.white, in: Capsule())
+                    }
+                    .offset(y: -y)
+                    .opacity(grown ? 1 : 0)
+                }
+            }
+            .frame(height: chartH + 20)
+            HStack(alignment: .top, spacing: 9) {
+                ForEach(games) { g in
+                    VStack(spacing: 0) {
+                        Text(g.opp.isEmpty ? "–" : g.opp.uppercased()).font(NF.label(11, .heavy)).foregroundStyle(.white.opacity(0.9)).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(g.date).font(NF.label(9.5, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .animation(.smooth(duration: 0.35), value: line)
+        .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.78).delay(0.05)) { grown = true } }
+    }
+}
+
+private struct DashLine: Shape {
+    func path(in r: CGRect) -> Path { var p = Path(); p.move(to: CGPoint(x: 0, y: r.midY)); p.addLine(to: CGPoint(x: r.maxX, y: r.midY)); return p }
 }

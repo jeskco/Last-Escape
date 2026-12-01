@@ -18,7 +18,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.24), value: tab)
         .scrollIndicators(.hidden)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .overlay(alignment: .bottom) {
             FloatingTabBar(tab: tab, items: items) { i in
                 tab = i
             }
