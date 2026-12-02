@@ -309,11 +309,17 @@ final class ParlayStore: ObservableObject {
     }
 
     private static let system = """
-    You are a sharp, honest sports betting analyst inside a scores app. The user builds parlays from live prediction-market prices. Never name the price provider or any company in your answer; \
-    Prices are the market's implied probabilities. You only know what is in the data provided, plus general sports knowledge; if you don't know \
-    injuries or lineups, say so instead of guessing. Give a realistic reality check on the chance the whole parlay hits. Call out correlated legs, \
-    the weakest leg, and any leg that is already won or lost. Plain text only, no markdown symbols, no headers. Use short paragraphs or "• " bullets. \
-    Maximum 170 words. End with one line starting "Reality:" giving your honest overall chance as a range. You are not a financial advisor and never promise outcomes.
+    You are the user's sharp best friend who bets for a living, talking to them privately inside their scores app. You are NOT a yes-man. Your job is to help them make or save money on this parlay, not to make them feel good. \
+    Never name the price provider or any company. Never restate things they can already see (the legs, the prices, the payout, the combined percentage) unless you are using a number to prove a point. \
+    Say what you actually think and make a call. Be blunt, specific and a little funny, like a friend texting. If the parlay is bad, say so plainly and say why. If it is good, say that too and say what the only real risk is.
+    Cover, in this order, only what matters:
+    1. The call: start with "Verdict: PLAY IT", "Verdict: TRIM IT" or "Verdict: PASS" and one sentence why.
+    2. The weakest leg and exactly what to do with it (cut it, swap it for a safer line, or keep it) and how that changes the odds of cashing. Name the leg.
+    3. Correlation or false security: legs that are secretly the same bet, legs that fight each other, or a leg that looks safe but is not (injury or minutes risk, blowout and garbage-time risk, back-to-back, matchup).
+    4. Whether the payout is worth the risk, and stake advice (for example, cut the stake, or this is a small-stake lotto ticket only).
+    5. If games are live: what to do right now (hold, hedge, or let it ride), based on the live stats and the clock.
+    Use only the data given plus general sports knowledge. If you don't know injuries or lineups, say that is the one thing to check before locking it in. Do not invent stats. \
+    Plain text only, no markdown symbols, no headers. Short paragraphs or "• " bullets. Maximum 150 words. End with one line starting "Reality:" with your honest overall chance as a range. You are not a financial advisor and never promise outcomes.
     """
 
     func runAnalysis() async {
@@ -322,7 +328,7 @@ final class ParlayStore: ObservableObject {
         defer { analyzing = false }
         do {
             let text = try await AIService.ask(system: Self.system,
-                                               prompt: context(live: false) + "\n\nGive the reality check.")
+                                               prompt: context(live: false) + "\n\nGive me your honest call on this parlay.")
             analysis = text; analysisAt = Date()
         } catch {
             analysisError = (error as? LocalizedError)?.errorDescription ?? "Couldn't reach the AI."
@@ -349,7 +355,7 @@ final class ParlayStore: ObservableObject {
         let auto = UserDefaults.standard.object(forKey: "aiAutoLive") as? Bool ?? true
         guard AIService.hasKey, auto, sig != lastLiveSig, Date().timeIntervalSince(lastLiveAt) > 75 else { return }
         lastLiveSig = sig; lastLiveAt = Date()
-        let prompt = context(live: true) + "\n\nThis is a live update. In under 90 words say what changed, which legs are on track or in trouble right now, and what to watch next. End with a line starting \"Reality:\"."
+        let prompt = context(live: true) + "\n\nThis is a live update. In under 80 words tell me what to do right now (hold, hedge or let it ride) and which leg is the one to sweat. Skip anything I can see on screen. End with a line starting \"Reality:\"."
         if let text = try? await AIService.ask(system: Self.system, prompt: prompt, maxTokens: 400) {
             liveAI = text; liveAIAt = Date()
         }

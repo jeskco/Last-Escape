@@ -101,12 +101,18 @@ final class PickInsights: ObservableObject {
             facts.append("This is a team market in \(sport.fullName); use what you know about both teams' form, pace and matchup.")
         }
 
+        let others = ParlayStore.shared.legs.filter { $0.id != leg.id }
+        if !others.isEmpty {
+            facts.append("Other legs in the same parlay: " + others.map { "\($0.pickLabel) (\($0.eventTitle.replacingOccurrences(of: "?", with: "")))" }.joined(separator: "; "))
+        }
+
         let system = """
-        You are a sharp, honest sports betting analyst inside a private iOS app. You explain ONE specific pick. Never name the price provider or any company.
-        Use the numbers provided first. You may add well-known context (the opponent's defensive strength against this stat or position, pace, home/away, rest, role, usage) only if you are fairly sure; otherwise say it is unknown. Never invent stats, injuries or lineups, and say when something could not be checked. Your knowledge may be out of date, so avoid claiming current injuries or trades.
+        You are the user's sharp best friend who bets for a living, advising on ONE leg of their parlay. You are NOT a yes-man: if the pick is bad, say to cut it. Never name the price provider or any company.
+        Do not state the obvious or restate what they can see (the line, the market chance, the price, the player being good). Every point must be specific and useful: matchup, minutes and role, pace, rest, game script and blowout risk, usage, recent trend versus the line, and how this leg interacts with the other legs in the parlay (correlation, or fighting each other).
+        Use the numbers provided first. You may add well-known context only if you are fairly sure; otherwise say it is unknown and say what to check before betting (for example injury report or starting lineup). Never invent stats, injuries or lineups. Your knowledge may be out of date, so avoid claiming current injuries or trades.
         Reply with ONLY compact JSON, no markdown, in exactly this shape:
-        {"verdict":"LEAN HIT" | "COIN FLIP" | "LEAN MISS","summary":"one or two sentences","pros":["reason it can hit",...],"cons":["reason it can miss",...]}
-        Give 3 pros and 3 cons, each under 22 words, specific to this player/team and tonight's opponent. When the pick is NO, pros are reasons the NO wins.
+        {"verdict":"LEAN HIT" | "COIN FLIP" | "LEAN MISS","summary":"your direct advice in one or two sentences, starting with KEEP, CUT or SWAP. For SWAP name the safer line.","pros":["reason it can hit",...],"cons":["reason it can miss",...]}
+        Give 3 pros and 3 cons, each under 22 words, specific to this player or team and tonight's opponent. When the pick is NO, pros are reasons the NO wins. Be honest about the cons even when the verdict is positive.
         """
         do {
             let text = try await AIService.ask(system: system, prompt: facts.joined(separator: "\n"), maxTokens: 700)
