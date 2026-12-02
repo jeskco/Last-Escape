@@ -16,6 +16,7 @@ final class ParlayStore: ObservableObject {
     @Published var analysisAt: Date?
     @Published var analysisError: String?
     @Published var analyzing = false
+    @Published var progress: [String: LegProgress] = [:]
     @Published var liveLocal: String?
     @Published var liveAI: String?
     @Published var liveAIAt: Date?
@@ -170,7 +171,9 @@ final class ParlayStore: ObservableObject {
             if next != legs { legs = next }
         }
         // today's games for the sports on the slip
-        let sports = Set(legs.compactMap { $0.sportEnum })
+        var sports = Set(legs.compactMap { $0.sportEnum })
+        // imported props with no league: look at the basketball and hockey slates
+        if legs.contains(where: { $0.isCustom && $0.sportEnum == nil && Self.statKind($0) != nil }) { sports.formUnion([.nba, .nhl]) }
         var found: [Match] = []
         let cal = Calendar.current
         let days = [Date(), cal.date(byAdding: .day, value: -1, to: Date()) ?? Date()]
@@ -179,8 +182,102 @@ final class ParlayStore: ObservableObject {
             for await list in group { found += list }
         }
         if !found.isEmpty { games = found }
+        await updateProgress()
         updatedAt = Date()
         await maybeLiveUpdate()
+    }
+
+    // MARK: Live player progress
+
+    private var boxCache: [String: (at: Date, final: Bool, data: [String: [String: String]])] = [:]
+
+    static func statKind(_ l: ParlayLeg) -> String? {
+        guard l.pickLabel.contains(":") else { return nil }          // player props only
+        let t = l.ticker.uppercased()
+        for k in ["PTS", "REB", "AST", "3PT"] where t.contains(k) { return k }
+        if t.contains("GOAL") || t.hasSuffix("-G") { return "G" }
+        let s = l.pickLabel.lowercased()
+        if s.contains("point") { return "PTS" }
+        if s.contains("rebound") { return "REB" }
+        if s.contains("assist") { return "AST" }
+        if s.contains("three") || s.contains("3-pt") || s.contains("3pt") { return "3PT" }
+        if s.contains("goal") { return "G" }
+        return nil
+    }
+
+    /// (number, mustStayUnder). "25+" and "Over 24.5" both need 25; "Under 24.5" and a NO on "25+" must stay below.
+    static func target(_ l: ParlayLeg) -> (Double, Bool)? {
+        let parts = l.pickLabel.split(separator: ":", maxSplits: 1).map(String.init)
+        guard parts.count == 2, let r = parts[1].range(of: #"[0-9]+(\.[0-9]+)?"#, options: .regularExpression),
+              let v = Double(parts[1][r]) else { return nil }
+        let t = parts[1].lowercased()
+        if t.contains("under") || !l.yes { return (v, true) }
+        if t.contains("over") && !t.contains("+") { return (v.rounded(.down) + 1, false) }
+        return (v, false)
+    }
+
+    private static func norm(_ s: String) -> String {
+        String(s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased().filter { $0.isLetter || $0 == " " })
+            .trimmingCharacters(in: .whitespaces)
+    }
+
+    private func find(_ name: String, in box: [String: [String: String]]) -> [String: String]? {
+        let want = Self.norm(name)
+        guard !want.isEmpty else { return nil }
+        var table: [String: [String: String]] = [:]
+        for (k, v) in box { table[Self.norm(k)] = v }
+        if let v = table[want] { return v }
+        let w = want.split(separator: " ").map(String.init)
+        guard let last = w.last else { return nil }
+        let same = table.filter { $0.key.split(separator: " ").last.map(String.init) == last }
+        if let first = w.first, w.count > 1, let hit = same.first(where: { $0.key.hasPrefix(String(first.prefix(1))) }) { return hit.value }
+        return same.count == 1 ? same.first?.value : nil
+    }
+
+    private func box(for g: Match) async -> [String: [String: String]]? {
+        if let c = boxCache[g.id], c.final || Date().timeIntervalSince(c.at) < 12 { return c.data }
+        guard let d = try? await ESPNService.shared.boxPlayers(for: g) else { return boxCache[g.id]?.data }
+        boxCache[g.id] = (Date(), g.state == .finished, d)
+        return d
+    }
+
+    private func updateProgress() async {
+        let props = legs.filter { Self.statKind($0) != nil && Self.target($0) != nil }
+        guard !props.isEmpty else { if !progress.isEmpty { progress = [:] }; return }
+        var next: [String: LegProgress] = [:]
+        for l in props {
+            guard let stat = Self.statKind(l), let (target, under) = Self.target(l) else { continue }
+            var name = l.pickLabel.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
+            if let dot = name.lastIndex(of: "·") { name = String(name[name.index(after: dot)...]) }
+            name = name.trimmingCharacters(in: .whitespaces)
+            var candidates: [Match] = []
+            if let g = game(for: l) { candidates = [g] }
+            else if l.isCustom {
+                candidates = games.filter {
+                    ($0.state == .live || ($0.state == .finished && Date().timeIntervalSince($0.start ?? .distantPast) < 8 * 3600))
+                        && (l.sportEnum == nil || $0.sport == l.sportEnum)
+                }
+            }
+            for g in candidates where g.state != .upcoming {
+                guard let b = await box(for: g), let row = find(name, in: b), let raw = row[stat] else { continue }
+                let numeric = stat == "3PT" ? String(raw.split(separator: "-").first ?? "") : raw
+                guard let cur = Double(numeric.trimmingCharacters(in: .whitespaces)) else { continue }
+                next[l.id] = LegProgress(player: name, stat: stat, current: cur, target: target, under: under,
+                                         isFinal: g.state == .finished, gameLine: liveLine(g))
+                break
+            }
+        }
+        if next != progress { progress = next }
+
+        // Imported picks have no market to settle them, so settle from the box score.
+        var updated = legs
+        var changed = false
+        for i in updated.indices where updated[i].isCustom && updated[i].result == nil {
+            guard let p = progress[updated[i].id] else { continue }
+            let ok: Bool? = p.under ? (p.reached ? false : (p.isFinal ? true : nil)) : (p.reached ? true : (p.isFinal ? false : nil))
+            if let ok { updated[i].result = ok ? "yes" : "no"; changed = true }
+        }
+        if changed { legs = updated }
     }
 
     // MARK: AI
@@ -190,6 +287,9 @@ final class ParlayStore: ObservableObject {
         for (i, l) in legs.enumerated() {
             var s = "\(i + 1). \(l.pickLabel) — \(l.eventTitle) [\(l.marketTitle)]. Market chance when added \(Int(l.entryProb * 100))%, now \(Int(legProb(l) * 100))%."
             if let w = l.won { s += w ? " RESULT: WON." : " RESULT: LOST." }
+            if let p = progress[l.id] {
+                s += " LIVE STAT: \(p.player) has \(p.currentText) \(p.statName), needs \(p.under ? "to stay under" : "at least") \(p.targetText)\(p.isFinal ? " (game over)" : "")."
+            }
             if let g = game(for: l) {
                 switch g.state {
                 case .live: s += " LIVE: \(liveLine(g))."
@@ -209,7 +309,7 @@ final class ParlayStore: ObservableObject {
     }
 
     private static let system = """
-    You are a sharp, honest sports betting analyst inside a scores app. The user builds parlays from Kalshi prediction-market prices. \
+    You are a sharp, honest sports betting analyst inside a scores app. The user builds parlays from live prediction-market prices. Never name the price provider or any company in your answer; \
     Prices are the market's implied probabilities. You only know what is in the data provided, plus general sports knowledge; if you don't know \
     injuries or lineups, say so instead of guessing. Give a realistic reality check on the chance the whole parlay hits. Call out correlated legs, \
     the weakest leg, and any leg that is already won or lost. Plain text only, no markdown symbols, no headers. Use short paragraphs or "• " bullets. \

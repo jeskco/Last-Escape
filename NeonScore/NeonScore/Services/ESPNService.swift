@@ -37,6 +37,25 @@ struct ESPNService {
         return list.first { $0.id == match.id }
     }
 
+    /// Every player's box-score numbers for one game, keyed by lowercase name then column label ("PTS", "REB"…).
+    func boxPlayers(for match: Match) async throws -> [String: [String: String]] {
+        let json = try await fetch("\(base)/site/v2/sports/\(match.sport.path)/summary?event=\(match.id)")
+        var out: [String: [String: String]] = [:]
+        for teamBlock in json["boxscore"]["players"].array {
+            for stat in teamBlock["statistics"].array {
+                let labels = stat["labels"].array.compactMap { $0.string }
+                for a in stat["athletes"].array {
+                    guard let name = a["athlete"]["displayName"].string else { continue }
+                    let vals = a["stats"].array.map { $0.string ?? "" }
+                    var d = out[name.lowercased()] ?? [:]
+                    for (i, l) in labels.enumerated() where i < vals.count && d[l] == nil { d[l] = vals[i] }
+                    out[name.lowercased()] = d
+                }
+            }
+        }
+        return out
+    }
+
     func detail(for match: Match) async throws -> MatchDetail {
         let json = try await fetch("\(base)/site/v2/sports/\(match.sport.path)/summary?event=\(match.id)")
         var d = MatchDetail()

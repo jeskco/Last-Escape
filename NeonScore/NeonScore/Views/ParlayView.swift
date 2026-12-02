@@ -26,7 +26,7 @@ struct ParlayView: View {
             ZStack {
                 NeonBackground()
                 VStack(spacing: 12) {
-                    TopBand(title: "Parlay", subtitle: "Kalshi prices · AI reality check") {
+                    TopBand(title: "Parlay", subtitle: "Live odds · AI reality check") {
                         HStack(spacing: 8) {
                             PhotosPicker(selection: $photoItem, matching: .images) {
                                 Image(systemName: "camera.viewfinder").font(.system(size: 16, weight: .bold))
@@ -77,7 +77,7 @@ struct ParlayView: View {
                 Spacer()
                 Image(systemName: "ticket.fill").font(.system(size: 56)).foregroundStyle(Neon.gradientDiag)
                 Text("Build your parlay").font(NF.title(30, .heavy)).tracking(0.6)
-                Text("Pick winners, spreads, totals and player props from live Kalshi markets. NeonScore tracks every leg and shows the real chance it all hits.")
+                Text("Pick winners, spreads, totals and player props from live markets. NeonScore tracks every leg and shows the real chance it all hits.")
                     .font(NF.body(15)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center).padding(.horizontal, 24)
                 addButton.padding(.top, 6)
                 scanButton
@@ -163,9 +163,13 @@ struct ParlayView: View {
         return HStack(spacing: 8) {
             if let prop, let sp = l.sportEnum, sp.hasTeams || sp.isTennis { PlayerAvatar(name: prop, sport: sp, size: 38) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(l.pickLabel).font(NF.body(13.5, .heavy)).lineLimit(3).multilineTextAlignment(.leading).minimumScaleFactor(0.8)
-                Text(l.eventTitle.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: ""))
-                    .font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+                let pr = store.progress[l.id]
+                Text(l.pickLabel).font(NF.body(13.5, .heavy)).lineLimit(pr == nil ? 3 : 2).multilineTextAlignment(.leading).minimumScaleFactor(0.8)
+                if let pr { PropProgress(p: pr) }
+                else {
+                    Text(l.eventTitle.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: ""))
+                        .font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let w = l.won {
@@ -187,6 +191,7 @@ struct ParlayView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         legLine(l)
+                        if let pr = store.progress[l.id] { PropProgress(p: pr, big: true) }
                         PickInsightView(leg: l)
                         Button(role: .destructive) {
                             Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { store.remove(l) }; ex.close()
@@ -229,7 +234,7 @@ struct ParlayView: View {
             VStack(spacing: 12) {
                 ProgressView().tint(.white).scaleEffect(1.3)
                 Text("READING YOUR SLIP…").font(NF.title(17, .heavy)).tracking(1.4)
-                Text("Picks that aren't on Kalshi are added anyway.").font(NF.label(12, .medium)).foregroundStyle(Neon.textDim)
+                Text("Picks the app doesn't list are added anyway.").font(NF.label(12, .medium)).foregroundStyle(Neon.textDim)
             }
             .padding(24).glassTile(radius: 24)
         }
@@ -267,7 +272,7 @@ struct ParlayView: View {
         Button { Sfx.play(.whoosh); Haptic.tap(); showBrowser = true } label: {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill").font(.system(size: 18, weight: .bold))
-                Text(store.legs.isEmpty ? "FIND PICKS ON KALSHI" : "ADD MORE PICKS").font(NF.title(19, .heavy)).tracking(1.2)
+                Text(store.legs.isEmpty ? "FIND PICKS" : "ADD MORE PICKS").font(NF.title(19, .heavy)).tracking(1.2)
             }
             .foregroundStyle(Neon.black)
             .frame(maxWidth: .infinity).padding(.vertical, 13)
@@ -282,7 +287,7 @@ struct ParlayView: View {
         VStack(spacing: 12) {
             Image(systemName: "ticket.fill").font(.system(size: 50)).foregroundStyle(Neon.gradientDiag)
             Text("Build your parlay").font(NF.title(28, .heavy)).tracking(0.6)
-            Text("Pick winners, spreads, totals and player props from live Kalshi markets. NeonScore tracks every leg, shows the real chance it all hits, and updates as the games play.")
+            Text("Pick winners, spreads, totals and player props from live markets. NeonScore tracks every leg, shows the real chance it all hits, and updates as the games play.")
                 .font(NF.body(15)).foregroundStyle(Neon.textDim).multilineTextAlignment(.center)
                 .padding(.horizontal, 14)
             addButton.padding(.top, 6)
@@ -567,16 +572,57 @@ struct ParlayView: View {
 
     private var disclaimer: some View {
         VStack(spacing: 6) {
-            if let l = store.legs.first(where: { !$0.isCustom }), let url = URL(string: "https://kalshi.com/events/\(l.eventTicker)") {
-                Link(destination: url) {
-                    Label("Open on Kalshi to place picks", systemImage: "arrow.up.right.square")
-                        .font(NF.label(13, .heavy)).foregroundStyle(Neon.cyan)
-                }
-            }
-            Text("Chances come from Kalshi market prices and the AI's read of them. They are estimates, not guarantees, and not financial advice. NeonScore does not place trades.")
+            Text("Chances come from live market prices and the AI's read of them. They are estimates, not guarantees, and not financial advice. NeonScore does not place trades.")
                 .font(NF.label(11, .medium)).foregroundStyle(Neon.textFaint).multilineTextAlignment(.center)
         }
         .padding(.horizontal, 28)
     }
 }
 
+
+
+/// Live "18 / 25 PTS" with a bar that fills toward the target. Green when reached (or still under for an under), red when an under busts.
+struct PropProgress: View {
+    let p: LegProgress
+    var big = false
+
+    private var color: Color { p.hit ? Neon.win : (p.bust ? Neon.loss : Color.white) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: big ? 10 : 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(p.currentText).font(NF.title(big ? 40 : 15, .black)).foregroundStyle(color)
+                    .contentTransition(.numericText()).animation(.snappy, value: p.current)
+                Text("/ \(p.under ? "U " : "")\(p.targetText) \(p.statName)")
+                    .font(NF.label(big ? 15 : 10.5, .heavy)).foregroundStyle(Neon.textDim).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                if big {
+                    if p.isFinal { Text("FINAL").font(NF.label(12, .heavy)).tracking(1).foregroundStyle(Neon.textDim) } else { LivePill() }
+                } else if p.hit {
+                    Image(systemName: "checkmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Neon.win)
+                } else if p.bust {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Neon.loss)
+                }
+            }
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.12))
+                    Capsule().fill(color.opacity(p.hit || p.bust ? 1 : 0.9))
+                        .frame(width: max(big ? 12 : 7, g.size.width * p.fraction))
+                        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: p.fraction)
+                }
+            }
+            .frame(height: big ? 14 : 6)
+            if big {
+                HStack {
+                    Text(p.toGo.uppercased()).font(NF.label(12, .heavy)).tracking(1).foregroundStyle(color)
+                    Spacer()
+                    Text(p.gameLine).font(NF.label(12, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1).minimumScaleFactor(0.7)
+                }
+            }
+        }
+        .padding(big ? 14 : 0)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background { if big { RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.07)) } }
+    }
+}

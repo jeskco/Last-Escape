@@ -73,7 +73,7 @@ final class PickInsights: ObservableObject {
         facts.append("Pick: \(leg.pickLabel) — \(leg.yes ? "YES (it happens)" : "NO (it does not happen)")")
         facts.append("Game: \(leg.eventTitle.replacingOccurrences(of: "?", with: ""))")
         facts.append("Market: \(leg.marketTitle)")
-        facts.append("Kalshi chance now: \(Int((leg.probNow * 100).rounded()))% (when added: \(Int((leg.entryProb * 100).rounded()))%). Price paid: \(Int((leg.entryCost * 100).rounded())) cents.")
+        facts.append("Market chance now: \(Int((leg.probNow * 100).rounded()))% (when added: \(Int((leg.entryProb * 100).rounded()))%). Price paid: \(Int((leg.entryCost * 100).rounded())) cents.")
         if let sport { facts.append("League: \(sport.fullName)") }
 
         if isProp, let sport, let stat = statLabel(leg.ticker) {
@@ -102,7 +102,7 @@ final class PickInsights: ObservableObject {
         }
 
         let system = """
-        You are a sharp, honest sports betting analyst inside a private iOS app. You explain ONE specific pick.
+        You are a sharp, honest sports betting analyst inside a private iOS app. You explain ONE specific pick. Never name the price provider or any company.
         Use the numbers provided first. You may add well-known context (the opponent's defensive strength against this stat or position, pace, home/away, rest, role, usage) only if you are fairly sure; otherwise say it is unknown. Never invent stats, injuries or lineups, and say when something could not be checked. Your knowledge may be out of date, so avoid claiming current injuries or trades.
         Reply with ONLY compact JSON, no markdown, in exactly this shape:
         {"verdict":"LEAN HIT" | "COIN FLIP" | "LEAN MISS","summary":"one or two sentences","pros":["reason it can hit",...],"cons":["reason it can miss",...]}

@@ -240,8 +240,8 @@ struct MarketBrowserView: View {
     @ViewBuilder private var content: some View {
         if loading && games.isEmpty {
             VStack(spacing: 10) { SkeletonCard(height: 60); SkeletonCard(height: 360) }.padding(.horizontal, 16)
-        } else if failed && games.isEmpty { message("Couldn't reach Kalshi. Check your connection and switch sports to retry.", "wifi.exclamationmark") }
-        else if games.isEmpty { message("No open games on Kalshi for this sport right now.", "sportscourt") }
+        } else if failed && games.isEmpty { message("Couldn't load the markets. Check your connection and switch sports to retry.", "wifi.exclamationmark") }
+        else if games.isEmpty { message("No open games for this sport right now.", "sportscourt") }
         else {
             VStack(spacing: 10) {
                 strip
@@ -704,7 +704,7 @@ private struct PropPlayerCard: View {
         } else if games.isEmpty {
             HStack(spacing: 8) {
                 if let m = main {
-                    Text("KALSHI LINE").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
+                    Text("MARKET LINE").font(NF.label(10, .heavy)).tracking(1.2).foregroundStyle(Neon.textFaint)
                     Text(chipLabel(m)).font(NF.title(22, .heavy))
                     Text("\(pct(m.yesProb))% to hit").font(NF.label(12, .heavy)).foregroundStyle(isRealistic(m) ? Neon.win : Neon.textDim)
                 }

@@ -28,7 +28,7 @@ enum SlipScanner {
     struct Result { var picks: [SlipPick]; var stake: Double? }
 
     private static let system = """
-    You read photos and screenshots of sports bet slips and parlays (any sportsbook or Kalshi). Extract EVERY individual pick (leg). \
+    You read photos and screenshots of sports bet slips and parlays (any sportsbook or prediction market). Extract EVERY individual pick (leg). \
     Reply with ONLY compact JSON, no markdown, in exactly this shape:
     {"stake":number or null,"legs":[{"sport":"nba"|"nfl"|"mlb"|"nhl"|"atp"|"wta"|"other","game":"Away vs Home or empty","label":"short pick text","stat":"PTS"|"REB"|"AST"|"3PT"|"G"|"","odds":"-110" or null,"chance":0.0-1.0}]}
     Rules: for player props write label as "Player Name: Over 24.5 Points" (or Under, or "25+ Points"). For team picks write e.g. "Lakers -3.5", "Celtics ML", "Over 221.5 total". \

@@ -103,3 +103,35 @@ struct ParlayLeg: Identifiable, Codable, Hashable {
     /// nil while undecided
     var won: Bool? { result.map { ($0 == "yes") == yes } }
 }
+
+/// Live progress of a player-prop leg: what the player has so far against the number needed.
+struct LegProgress: Hashable {
+    var player: String
+    var stat: String          // PTS, REB, AST, 3PT, G
+    var current: Double
+    var target: Double
+    var under: Bool           // true: the player must stay below `target`
+    var isFinal: Bool
+    var gameLine: String
+
+    var reached: Bool { current >= target }
+    var fraction: Double { target > 0 ? min(1, max(0, current / target)) : 0 }
+    var hit: Bool { !under && reached }
+    var bust: Bool { under && reached }
+    var statName: String {
+        switch stat {
+        case "PTS": return "PTS"
+        case "REB": return "REB"
+        case "AST": return "AST"
+        case "3PT": return "3PM"
+        case "G": return "GOALS"
+        default: return stat
+        }
+    }
+    var currentText: String { current.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(current)) : String(format: "%.1f", current) }
+    var targetText: String { target.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(target)) : String(format: "%.1f", target) }
+    var toGo: String {
+        if under { return bust ? "over the limit" : "\(targetText) is the limit" }
+        return reached ? "target reached" : "\(Int((target - current).rounded(.up))) to go"
+    }
+}
