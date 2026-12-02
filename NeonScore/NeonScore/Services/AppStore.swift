@@ -7,6 +7,7 @@ final class AppStore: ObservableObject {
     @Published var sport: Sport = .nba
     @Published var date: Date = Date()
     @Published var matches: [Match] = []
+    @Published var nextEvents: [CalendarEvent] = []
     @Published var loading = false
     /// True while a different day is loading and the previous day is still on screen.
     @Published var switching = false
@@ -86,6 +87,10 @@ final class AppStore: ObservableObject {
             cache[cacheKey(requested, day)] = sorted
             withAnimation(.easeInOut(duration: 0.3)) { matches = sorted }
             usingDemo = false
+            if requested.isTennis && sorted.isEmpty {
+                let next = await ESPNService.shared.upcomingEvents(requested)
+                if requested == sport { nextEvents = next }
+            } else if !nextEvents.isEmpty { nextEvents = [] }
         } catch {
             guard requested == sport else { return }
             matches = Self.sorted(DemoData.matches(for: requested, date: day))

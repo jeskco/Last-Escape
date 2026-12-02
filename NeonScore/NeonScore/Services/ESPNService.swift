@@ -56,6 +56,18 @@ struct ESPNService {
         return out
     }
 
+    /// Upcoming tournaments from the tour calendar (used when nothing is being played).
+    func upcomingEvents(_ sport: Sport) async -> [CalendarEvent] {
+        guard let json = try? await fetch("\(base)/site/v2/sports/\(sport.path)/scoreboard") else { return [] }
+        let now = Date().addingTimeInterval(-86400)
+        let list: [CalendarEvent] = json["leagues"][0]["calendar"].array.compactMap { c in
+            guard let label = c["label"].string else { return nil }
+            return CalendarEvent(name: label, start: MatchParser.parseDate(c["startDate"].string), end: MatchParser.parseDate(c["endDate"].string))
+        }
+        return Array(list.filter { ($0.end ?? $0.start ?? .distantPast) >= now }
+            .sorted { ($0.start ?? .distantFuture) < ($1.start ?? .distantFuture) }.prefix(4))
+    }
+
     func detail(for match: Match) async throws -> MatchDetail {
         let json = try await fetch("\(base)/site/v2/sports/\(match.sport.path)/summary?event=\(match.id)")
         var d = MatchDetail()

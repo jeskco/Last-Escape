@@ -126,7 +126,7 @@ enum MatchParser {
                               headshot: shot.url ?? shot["href"].url, position: who["position"]["abbreviation"].string,
                               athleteId: who["id"].string)
         }
-        return Side(id: tennis ? (athlete["id"].string ?? name) : (team["id"].string ?? name),
+        return Side(id: tennis ? (athlete["id"].string ?? c["id"].string ?? name) : (team["id"].string ?? name),
                     name: name, short: short, logo: logo, score: score,
                     record: c["records"][0]["summary"].string,
                     winner: c["winner"].bool ?? false, lines: lines,
@@ -424,4 +424,18 @@ struct PlayerProfile {
     var tables: [StatTable] = []
     var gameLogLabels: [String] = []
     var gameLog: [GameLogRow] = []
+}
+
+/// An upcoming tournament from the tour calendar.
+struct CalendarEvent: Identifiable, Hashable {
+    var id: String { name + (start?.description ?? "") }
+    var name: String
+    var start: Date?
+    var end: Date?
+    var range: String {
+        let f = Date.FormatStyle().month(.abbreviated).day()
+        guard let start else { return "" }
+        guard let end, !Calendar.current.isDate(start, inSameDayAs: end) else { return start.formatted(f) }
+        return "\(start.formatted(f)) – \(end.formatted(f))"
+    }
 }

@@ -163,8 +163,23 @@ struct ScoresView: View {
         } else if store.matches.isEmpty {
             VStack(spacing: 12) {
                 Spacer()
-                Image(systemName: "sportscourt").font(.system(size: 44)).foregroundStyle(.white.opacity(0.35))
+                Image(systemName: store.sport.isTennis ? "tennisball.fill" : "sportscourt").font(.system(size: 44)).foregroundStyle(.white.opacity(0.35))
                 Text("No games on this day").font(NF.body(16, .medium)).foregroundStyle(Neon.textDim)
+                if store.sport.isTennis && !store.nextEvents.isEmpty {
+                    VStack(spacing: 8) {
+                        Text("NEXT ON THE \(store.sport.title) TOUR").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint)
+                        ForEach(store.nextEvents) { e in
+                            HStack {
+                                Text(e.name).font(NF.body(15, .heavy)).lineLimit(1)
+                                Spacer(minLength: 8)
+                                Text(e.range).font(NF.label(13, .medium)).foregroundStyle(Neon.textDim)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 10)
+                            .glassTile(radius: 16)
+                        }
+                    }
+                    .padding(.horizontal, 24).padding(.top, 6)
+                }
                 Spacer()
             }
             .frame(maxWidth: .infinity)

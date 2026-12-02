@@ -443,6 +443,8 @@ struct LogoView: View {
     var size: CGFloat = 34
     var sport: Sport? = nil
     var teamId: String? = nil
+    var playerSide: Side? = nil
+    var playerSport: Sport? = nil
 
     init(url: URL?, fallback: String, size: CGFloat = 34, sport: Sport? = nil, teamId: String? = nil) {
         self.url = url; self.fallback = fallback; self.size = size; self.sport = sport; self.teamId = teamId
@@ -450,11 +452,14 @@ struct LogoView: View {
 
     init(side: Side, sport: Sport, size: CGFloat = 34) {
         self.init(url: side.logo, fallback: side.short, size: size, sport: sport.hasTeams ? sport : nil, teamId: side.id)
+        if sport.isTennis { playerSide = side; playerSport = sport }
     }
 
     var body: some View {
         Group {
-            if let sport, let teamId, let img = LocalLogo.image(sport: sport, id: teamId, maxPixel: size * 3) {
+            if let ps = playerSide, let psp = playerSport {
+                PlayerPhoto(name: ps.name, id: ps.id, sport: psp, size: size, flag: ps.logo)
+            } else if let sport, let teamId, let img = LocalLogo.image(sport: sport, id: teamId, maxPixel: size * 3) {
                 Image(uiImage: img).resizable().scaledToFit()
             } else if let url {
                 AsyncImage(url: url) { phase in
@@ -482,7 +487,9 @@ struct Headshot: View {
         Group {
             if let url {
                 AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().scaledToFill() } else { initials }
+                    if let image = phase.image { image.resizable().scaledToFill() }
+                    else if phase.error != nil { WikiPhoto(name: name, initials: initialsText, size: size) }
+                    else { initials }
                 }
             } else { initials }
         }
@@ -491,6 +498,7 @@ struct Headshot: View {
         .clipShape(Circle())
         .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
     }
+    private var initialsText: String { String(name.split(separator: " ").prefix(2).compactMap { $0.first }) }
     private var initials: some View {
         let parts = name.split(separator: " ").prefix(2).compactMap { $0.first }
         return Text(String(parts)).font(NF.label(size * 0.34, .heavy)).foregroundStyle(Neon.cyan)
