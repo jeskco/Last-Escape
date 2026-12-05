@@ -21,7 +21,6 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
-import android.view.Outline
 import android.widget.OverScroller
 import kotlin.math.*
 
