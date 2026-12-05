@@ -329,7 +329,11 @@ open class UScroll(var horizontal: Boolean = false) : UV() {
     val dx = e.x - downX; val dy = e.y - downY; val p = if (horizontal) dx else dy; val o = if (horizontal) dy else dx
     return abs(p) > slop && abs(p) > abs(o)
   }
-  private fun beginDrag(e: MotionEvent) { android.util.Log.d("LDScroll", "beginDrag h=$horizontal"); isDragging = true; lastX = e.x; lastY = e.y; parent?.requestDisallowInterceptTouchEvent(true) }
+  private val samples = ArrayDeque<Pair<Long, Float>>()
+  private fun sample(e: MotionEvent) { val t = e.eventTime; samples.addLast(t to (if (horizontal) e.x else e.y)); while (samples.size > 2 && t - samples.first().first > 120) samples.removeFirst() }
+  /// fallback fling speed (px/s, positive = content moves forward) from the last ~120 ms of finger movement
+  private fun manualVelocity(): Float { if (samples.size < 2) return 0f; val a = samples.first(); val b = samples.last(); val dt = (b.first - a.first).coerceAtLeast(1L); return -(b.second - a.second) * 1000f / dt }
+  private fun beginDrag(e: MotionEvent) { samples.clear(); sample(e); android.util.Log.d("LDScroll", "beginDrag h=$horizontal"); isDragging = true; lastX = e.x; lastY = e.y; parent?.requestDisallowInterceptTouchEvent(true) }
   override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
@@ -349,13 +353,17 @@ open class UScroll(var horizontal: Boolean = false) : UV() {
       MotionEvent.ACTION_MOVE -> {
         if (!isDragging && wantsDrag(e)) beginDrag(e)
         if (isDragging) {
+          sample(e)
           val m = maxPx()
           if (horizontal) scrollTo(max(0, min(m, scrollX + (lastX - e.x).roundToInt())), 0) else scrollTo(0, max(0, min(m, scrollY + (lastY - e.y).roundToInt())))
           lastX = e.x; lastY = e.y
         }
       }
       MotionEvent.ACTION_UP -> {
-        if (isDragging) { val t = vt; t?.computeCurrentVelocity(1000); val v = -(if (horizontal) t?.xVelocity ?: 0f else t?.yVelocity ?: 0f); settle(v) }
+        if (isDragging) {
+          sample(e); val t = vt; t?.computeCurrentVelocity(1000); val v1 = -(if (horizontal) t?.xVelocity ?: 0f else t?.yVelocity ?: 0f); val v2 = manualVelocity()
+          settle(if (abs(v1) >= abs(v2)) v1 else v2)
+        }
         isDragging = false; vt?.recycle(); vt = null
       }
       MotionEvent.ACTION_CANCEL -> { if (isDragging) settle(0f); isDragging = false; vt?.recycle(); vt = null }
