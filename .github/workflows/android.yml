@@ -1,0 +1,50 @@
+name: Build DECKFALL Android
+on:
+  push:
+    branches: [deckfall-android]
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Build APK
+        run: |
+          mkdir -p out
+          set +e; gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1; RC=$?; set -e
+          grep -E "^e: |error:|FAILURE|What went wrong" -A2 build.log | head -150 > out/errors.txt || true
+          tail -80 build.log > out/build_tail.txt
+          if [ $RC -eq 0 ]; then cp app/build/outputs/apk/release/app-release.apk out/DECKFALL.apk; echo "BUILD=ok" >> $GITHUB_ENV; else echo "BUILD=fail" >> $GITHUB_ENV; fi
+      - name: Enable KVM
+        if: env.BUILD == 'ok'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Run in emulator
+        if: env.BUILD == 'ok'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash ci/test.sh
+      - name: Publish
+        if: always()
+        run: |
+          echo "run ${{ github.run_number }} build=$BUILD $(date -u)" > out/status.txt
+          cd out && git init -q && git checkout -q -b deckfall-android-builds && git add -A
+          git -c user.name="londia-ci" -c user.email="ci@users.noreply.github.com" commit -qm "Build ${{ github.run_number }}"
+          for i in 1 2 3 4; do git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" deckfall-android-builds && break; sleep 8; done
+      - name: Fail if build failed
+        if: env.BUILD != 'ok'
+        run: exit 1
