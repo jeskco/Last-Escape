@@ -128,19 +128,17 @@ open class UV(ctx: Context = APP) : ViewGroup(ctx) {
   init { clipChildren = false; clipToPadding = false; setWillNotDraw(true) }
 
   private fun updBg() {
-    if (bg == null && border <= 0) background = null
-    else {
-      val g = GradientDrawable(); g.setColor(bg ?: Color.TRANSPARENT)
-      val r = px(corner); g.cornerRadii = if (topCornersOnly) floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) else floatArrayOf(r, r, r, r, r, r, r, r)
-      if (border > 0) g.setStroke(max(1, ipx(border)), borderColor)
-      background = g
-    }
+    val r = px(corner); val radii = if (topCornersOnly) floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) else floatArrayOf(r, r, r, r, r, r, r, r)
+    if (bg == null) background = null
+    else { val g = GradientDrawable(); g.setColor(bg ?: Color.TRANSPARENT); g.cornerRadii = radii; background = g }
+    // the border is a foreground so it draws over content (like CALayer borders)
+    if (border > 0) { val f = GradientDrawable(); f.setColor(Color.TRANSPARENT); f.cornerRadii = radii; f.setStroke(max(1, ipx(border)), borderColor); foreground = f } else foreground = null
     if (corner > 0 && clips) {
       outlineProvider = object : ViewOutlineProvider() {
         override fun getOutline(v: View, o: Outline) { val r = px(corner); if (topCornersOnly) o.setRoundRect(0, 0, v.width, v.height + r.roundToInt(), r) else o.setRoundRect(0, 0, v.width, v.height, r) }
       }
       clipToOutline = true
-    } else { clipToOutline = false; outlineProvider = ViewOutlineProvider.BACKGROUND }
+    } else { clipToOutline = false; outlineProvider = if (background != null) ViewOutlineProvider.BACKGROUND else null }
     invalidateOutline(); invalidate()
   }
 
@@ -331,7 +329,7 @@ open class UScroll(var horizontal: Boolean = false) : UV() {
     val dx = e.x - downX; val dy = e.y - downY; val p = if (horizontal) dx else dy; val o = if (horizontal) dy else dx
     return abs(p) > slop && abs(p) > abs(o)
   }
-  private fun beginDrag(e: MotionEvent) { isDragging = true; lastX = e.x; lastY = e.y; parent?.requestDisallowInterceptTouchEvent(true) }
+  private fun beginDrag(e: MotionEvent) { android.util.Log.d("LDScroll", "beginDrag h=$horizontal"); isDragging = true; lastX = e.x; lastY = e.y; parent?.requestDisallowInterceptTouchEvent(true) }
   override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
     when (e.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
@@ -366,6 +364,7 @@ open class UScroll(var horizontal: Boolean = false) : UV() {
   }
   private fun settle(v: Float) {
     val m = maxPx(); val cur = if (horizontal) scrollX else scrollY
+    android.util.Log.d("LDScroll", "settle v=$v cur=$cur max=$m paging=$paging h=$horizontal")
     if (paging) {
       val page = if (horizontal) width else height; if (page <= 0) return
       val pos = cur.toFloat() / page; val base = floor(pos).toInt(); val th = max(minFling * 2f, 350 * DENS)

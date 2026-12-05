@@ -67,6 +67,7 @@ class Root : UV() {
   val tabBar = UV(); val tabBtns = ArrayList<UV>(); val tabIcons = ArrayList<ULabel>(); val tabLbls = ArrayList<ULabel>()
   var badges = listOf(ULabel(), ULabel(), ULabel()); var curTab = 0; var launched = false
   val overlays = ArrayList<UV>()
+  val topLayers = ArrayList<UV>() // splash + idle flash: always above everything
   val nTabs = 5
   private val idleTicker = object : Runnable { override fun run() { idleTick(); MAIN.postDelayed(this, 20000) } }
   init {
@@ -81,7 +82,7 @@ class Root : UV() {
     if (UDBool("ld_welcomed")) post { showIdle() } else post { showSplash() }
   }
   fun buildAll() {
-    for (v in subs) if (v !== setCard && !overlays.contains(v)) v.removeFromSuperview()
+    for (v in subs) if (v !== setCard && !overlays.contains(v) && !topLayers.contains(v)) v.removeFromSuperview()
     bg = cBG(); if (gSeason.isNotEmpty()) BundleImg("art_$gSeason.png")?.let { val a = UImg(it); a.fill = true; a.touchable = false; a.al = if (isDark) 0.6 else 0.085; a.tagI = 77; insert(a, 0) }
     add(top); top.clearSubs()
     lockup = LockupView(); lockup.onTap = { logoTap() }; top.add(lockup)
@@ -97,7 +98,7 @@ class Root : UV() {
     }
     badges = listOf(ULabel(), ULabel(), ULabel())
     for (b in badges) { b.bg = cRed(); b.color = WHITE; b.face = FONT_HEAVY; b.size = 9.0; b.align = CENTER; b.corner = 8.0; b.clips = true; b.touchable = false; tabBar.add(b) }
-    styleTabs(curTab); updateBadges(); setCard?.let { front(it) }; for (o in overlays) front(o)
+    styleTabs(curTab); updateBadges(); setCard?.let { front(it) }; for (o in overlays) front(o); for (o in topLayers) front(o)
     ACT?.statusBar(sSplashUp || isDark)
   }
   fun themeChanged() {
@@ -191,6 +192,7 @@ class Root : UV() {
     for (i in tabBtns.indices) { tabBtns[i].frame = F(i * bw, 0, bw, 56); tabIcons[i].frame = F(0, 9, bw, 24); tabLbls[i].frame = F(0, 34, bw, 16) }
     front(tabBar); layoutBadges()
     for (o in overlays) { o.frame = bounds; front(o) }
+    for (o in topLayers) { o.frame = bounds; front(o) }
   }
   fun pagerScrolled() {
     val w = pager.frame.w; if (w < 1) return
@@ -226,10 +228,10 @@ class Root : UV() {
   }
   fun showSplash() {
     sSplashUp = true; ACT?.statusBar(true)
-    val sp = SplashView(); add(sp); noAnim { sp.frame = bounds }; overlaysFront(sp)
+    val sp = SplashView(); add(sp); topLayers.add(sp); noAnim { sp.frame = bounds }; front(sp)
     sp.go = {
       Hap(2); UDSetBool("ld_welcomed", true); Stamp()
-      anim(0.5, done = { sp.removeFromSuperview(); sSplashUp = false; ACT?.statusBar(isDark) }) { sp.al = 0.0 }
+      anim(0.5, done = { sp.removeFromSuperview(); topLayers.remove(sp); sSplashUp = false; ACT?.statusBar(isDark) }) { sp.al = 0.0 }
     }
   }
   private fun overlaysFront(v: UV) { front(v) }
@@ -238,10 +240,10 @@ class Root : UV() {
   fun showIdle() {
     if (sIdleUp || sSplashUp) return; sIdleUp = true; sSplashUp = true; sLastTouch = NowSec(); ACT?.statusBar(true)
     dismissAll(false)
-    val v = UV(); v.bg = cRed(); add(v); val wm = WhiteWordmark(); v.add(wm)
+    val v = UV(); v.bg = cRed(); add(v); topLayers.add(v); front(v); val wm = WhiteWordmark(); v.add(wm)
     val W = bounds.w; val H = bounds.h; val lw = 204.0; val lh = lw / kWordRatio
     noAnim { v.frame = bounds; wm.frame = F((W - lw) / 2, H / 2 - lh / 2, lw, lh) }
-    post { anim(0.3, delay = 0.45, done = { v.removeFromSuperview(); sIdleUp = false; sSplashUp = false; ACT?.statusBar(isDark) }) { v.al = 0.0; wm.tf = Tf.s(1.06) } }
+    post { anim(0.3, delay = 0.45, done = { v.removeFromSuperview(); topLayers.remove(v); sIdleUp = false; sSplashUp = false; ACT?.statusBar(isDark) }) { v.al = 0.0; wm.tf = Tf.s(1.06) } }
   }
   fun idleTick() { if (!launched || sIdleUp || sSplashUp) return; if (NowSec() - sLastTouch > 600) showIdle() }
   fun appBecameActive() { if (launched) maybeWelcomeBack() }
