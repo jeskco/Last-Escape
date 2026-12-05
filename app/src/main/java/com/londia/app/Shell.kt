@@ -273,6 +273,7 @@ class MainActivity : Activity() {
   }
   @Suppress("DEPRECATION")
   fun statusBar(lightIcons: Boolean) {
+    if (window.peekDecorView() == null) return
     if (Build.VERSION.SDK_INT >= 30) {
       val c = window.insetsController ?: return
       val m = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
