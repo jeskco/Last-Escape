@@ -3,6 +3,15 @@ import PhotosUI
 
 // MARK: - Parlay Builder tab
 
+private struct DashLine: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: r.midY))
+        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
+        return p
+    }
+}
+
 private enum ParlayPanel: Equatable {
     case leg(String)
     case slip
@@ -88,7 +97,7 @@ struct ParlayView: View {
         } else {
             VStack(spacing: 10) {
                 summaryTile
-                FitGrid(items: store.legs, tile: { l, _ in
+                FitGrid(items: store.legs, cardH: 112, tile: { l, _ in
                     Button { ex.open(.leg(l.id), frameID: "leg-\(l.id)") } label: { legTile(l) }
                         .buttonStyle(PressStyle()).reportFrame("leg-\(l.id)")
                 }, onMore: { ex.open(.slip, frameID: "more") })
@@ -100,34 +109,56 @@ struct ParlayView: View {
 
     private var summaryTile: some View {
         let c = store.combined
-        return VStack(spacing: 10) {
-            HStack(spacing: 14) {
+        let vcol: Color = store.hasLost ? Neon.loss : (store.allWon ? Neon.win : Neon.cyan)
+        let evPositive = store.expectedValue >= 0
+        return VStack(spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "ticket.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Neon.textDim)
+                Text("\(store.legs.count)-LEG PARLAY").font(NF.label(11, .heavy)).tracking(1.6).foregroundStyle(Neon.textDim)
+                Spacer(minLength: 6)
+                Text(store.verdict.uppercased()).font(NF.label(11, .heavy)).tracking(1.1).foregroundStyle(vcol)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(vcol.opacity(0.14), in: Capsule())
+                    .overlay(Capsule().strokeBorder(vcol.opacity(0.35), lineWidth: 1))
+            }
+            HStack(spacing: 16) {
                 ZStack {
-                    Circle().stroke(Color.white.opacity(0.1), lineWidth: 8)
-                    Circle().trim(from: 0, to: max(0.02, c)).stroke(Neon.gradient, style: StrokeStyle(lineWidth: 8, lineCap: .round))
-                        .rotationEffect(.degrees(-90)).animation(.spring(response: 0.6, dampingFraction: 0.8), value: c)
+                    Circle().stroke(Color.white.opacity(0.09), lineWidth: 9)
+                    Circle().trim(from: 0, to: max(0.02, c)).stroke(Neon.gradient, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .shadow(color: Neon.cyan.opacity(0.45), radius: 8)
+                        .animation(.spring(response: 0.6, dampingFraction: 0.8), value: c)
                     VStack(spacing: -4) {
-                        Text("\(Int((c * 100).rounded()))%").font(NF.title(30, .black))
+                        Text("\(Int((c * 100).rounded()))%").font(NF.title(32, .black))
                             .contentTransition(.numericText()).animation(.snappy, value: Int(c * 100))
                         Text("CHANCE").font(NF.label(9, .heavy)).tracking(1.4).foregroundStyle(Neon.textDim)
                     }
                 }
-                .frame(width: 92, height: 92)
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(store.verdict.uppercased()).font(NF.title(22, .black)).tracking(1).lineLimit(1).minimumScaleFactor(0.7)
-                        .foregroundStyle(store.hasLost ? Neon.loss : (store.allWon ? Neon.win : Neon.cyan))
-                    stat("Pays", store.money(store.payout))
-                    stat("Exp. value", store.money(store.expectedValue), color: store.expectedValue >= 0 ? Neon.win : Neon.loss)
+                .frame(width: 100, height: 100)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("PAYS").font(NF.label(11, .heavy)).tracking(1.4).foregroundStyle(Neon.textFaint)
+                    Text(store.money(store.payout)).font(NF.title(36, .black)).lineLimit(1).minimumScaleFactor(0.55)
+                    HStack(spacing: 5) {
+                        Image(systemName: evPositive ? "arrow.up.right" : "arrow.down.right").font(.system(size: 11, weight: .heavy))
+                        Text("EXP. VALUE \(store.money(store.expectedValue))").font(NF.label(12, .heavy)).tracking(0.4)
+                            .lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .foregroundStyle(evPositive ? Neon.win : Neon.loss)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background((evPositive ? Neon.win : Neon.loss).opacity(0.13), in: Capsule())
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            DashLine().stroke(Color.white.opacity(0.18), style: StrokeStyle(lineWidth: 1, dash: [5, 4])).frame(height: 1)
             HStack(spacing: 6) {
                 ForEach(stakes, id: \.self) { s in
                     let on = store.stake == s
                     Button { Haptic.tap(); Sfx.play(.app); withAnimation(.snappy) { store.stake = s } } label: {
-                        Text("$\(Int(s))").font(NF.title(15, .heavy)).frame(maxWidth: .infinity).padding(.vertical, 5)
+                        Text("$\(Int(s))").font(NF.title(16, .heavy)).frame(maxWidth: .infinity).padding(.vertical, 7)
                             .foregroundStyle(on ? Neon.black : Color.white)
-                            .background(on ? AnyShapeStyle(Neon.cyan) : AnyShapeStyle(Color.white.opacity(0.08)), in: Capsule())
+                            .background(on ? AnyShapeStyle(Neon.gradient) : AnyShapeStyle(Color.white.opacity(0.07)), in: Capsule())
+                            .shadow(color: on ? Neon.cyan.opacity(0.35) : Color.clear, radius: 8, y: 2)
                     }
                     .buttonStyle(PressStyle())
                 }
@@ -138,9 +169,13 @@ struct ParlayView: View {
                 pill("CLEAR", icon: "trash", tint: Neon.loss, badge: nil) { Haptic.tap(); withAnimation(.smooth(duration: 0.3)) { store.clear() } }
             }
         }
-        .padding(12)
+        .padding(14)
         .frame(maxWidth: .infinity)
-        .glassTile(radius: 24)
+        .background(alignment: .topLeading) {
+            Circle().fill(vcol.opacity(0.20)).frame(width: 190, height: 190).blur(radius: 55).offset(x: -50, y: -60)
+        }
+        .glassTile(radius: 26)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .reportFrame("summary")
     }
 
@@ -157,30 +192,60 @@ struct ParlayView: View {
         .buttonStyle(PressStyle())
     }
 
+    private func splitPick(_ s: String) -> (tag: String?, name: String) {
+        let t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("YES · ") { return ("YES", String(t.dropFirst(6))) }
+        if t.hasPrefix("NO · ") { return ("NO", String(t.dropFirst(5))) }
+        return (nil, t)
+    }
+
     private func legTile(_ l: ParlayLeg) -> some View {
         let p = store.legProb(l)
+        let parts = splitPick(l.pickLabel)
+        let accent: Color = l.sportEnum?.accent ?? Neon.cyan
+        let col: Color = l.won == true ? Neon.win : (l.won == false ? Neon.loss : probColor(p))
+        let frac: Double = l.won == true ? 1.0 : (l.won == false ? 0.04 : p)
         let prop = l.pickLabel.contains(":") ? l.pickLabel.split(separator: ":").first.map { String($0).trimmingCharacters(in: .whitespaces) } : nil
-        return HStack(spacing: 8) {
-            if let prop, let sp = l.sportEnum, sp.hasTeams || sp.isTennis { PlayerAvatar(name: prop, sport: sp, size: 38) }
-            VStack(alignment: .leading, spacing: 2) {
-                let pr = store.progress[l.id]
-                Text(l.pickLabel).font(NF.body(13.5, .heavy)).lineLimit(pr == nil ? 3 : 2).multilineTextAlignment(.leading).minimumScaleFactor(0.8)
-                if let pr { PropProgress(p: pr) }
-                else {
-                    Text(l.eventTitle.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: ""))
-                        .font(NF.label(10, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+        let pr = store.progress[l.id]
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: l.sportEnum?.symbol ?? "ticket.fill")
+                    .font(.system(size: 10, weight: .bold)).foregroundStyle(accent)
+                    .frame(width: 20, height: 20).background(Circle().fill(accent.opacity(0.16)))
+                if let tag = parts.tag {
+                    Text(tag).font(NF.label(9.5, .heavy)).tracking(1.2).foregroundStyle(Neon.textDim)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                }
+                Spacer(minLength: 4)
+                if let w = l.won {
+                    Text(w ? "WON" : "LOST").font(NF.title(17, .black)).foregroundStyle(col)
+                } else {
+                    Text("\(Int((p * 100).rounded()))%").font(NF.title(26, .black)).foregroundStyle(col)
+                        .contentTransition(.numericText()).animation(.snappy, value: Int(p * 100))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let w = l.won {
-                Text(w ? "WON" : "LOST").font(NF.title(17, .black)).foregroundStyle(w ? Neon.win : Neon.loss)
+            HStack(spacing: 8) {
+                if let prop, let sp = l.sportEnum, sp.hasTeams || sp.isTennis { PlayerAvatar(name: prop, sport: sp, size: 30) }
+                Text(parts.name).font(NF.body(15, .heavy)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            if let pr {
+                PropProgress(p: pr)
             } else {
-                Text("\(Int((p * 100).rounded()))%").font(NF.title(24, .black)).foregroundStyle(probColor(p))
-                    .contentTransition(.numericText()).animation(.snappy, value: Int(p * 100))
+                Text(l.eventTitle.replacingOccurrences(of: " Winner?", with: "").replacingOccurrences(of: "?", with: ""))
+                    .font(NF.label(10.5, .medium)).foregroundStyle(Neon.textFaint).lineLimit(1)
+                Capsule().fill(Color.white.opacity(0.10)).frame(height: 4)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { g in
+                            Capsule().fill(LinearGradient(colors: [col.opacity(0.55), col], startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(6, g.size.width * CGFloat(frac)))
+                        }
+                    }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .glassTile()
     }
 
