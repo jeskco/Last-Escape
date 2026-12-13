@@ -1,0 +1,9 @@
+{
+  "appId": "com.jeskco.lastescape",
+  "appName": "Union City",
+  "webDir": "www",
+  "backgroundColor": "#000000",
+  "ios": {
+    "contentInset": "never"
+  }
+}

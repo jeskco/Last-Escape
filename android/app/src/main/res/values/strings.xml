@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Union City</string>
+    <string name="title_activity_main">Union City</string>
+    <string name="package_name">com.jeskco.lastescape</string>
+    <string name="custom_url_scheme">com.jeskco.lastescape</string>
+</resources>
